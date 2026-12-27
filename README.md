@@ -1,5 +1,8 @@
 # Banquest
 
+> **Aviso: o Banquest é 1.300.000% vibecodado.** Todo o código foi escrito por IA, a partir de pedidos em conversa. Tem
+> muitos testes automáticos, mas pode ter defeitos. Faça cópias de segurança e, se achar um problema, abra uma issue.
+
 Banco de questões de concursos que roda no seu computador. Você importa as provas e os gabaritos, resolve pelo
 navegador e acompanha o seu desempenho. As questões, as respostas e as anotações ficam só na sua máquina.
 
