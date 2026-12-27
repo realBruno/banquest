@@ -512,6 +512,18 @@ def test_pasta_de_mesmo_nome_em_outro_disco_nao_serve(con, pasta, destino, monke
     assert erro.value.codigo == "indisponivel" and nomes(destino) == []
 
 
+def test_no_docker_a_pasta_das_copias_continua_disponivel(con, pasta, destino, monkeypatch):
+    """No Docker, a pasta escolhida no computador chega ligada sozinha: o ponto dela é ela mesma, e não o disco."""
+    escolher(con, pasta, destino)
+    preferencias.guardar(con, {"copia.montagem": str(destino.parent)})
+    de_verdade = os.path.ismount
+    monkeypatch.setattr(os.path, "ismount", lambda c: str(c) == str(destino) or de_verdade(c))
+    assert pastas.disponivel(str(destino), preferencias.ler(con, "copia.montagem"))
+    # Uma pasta vizinha com o começo do nome igual não é o mesmo disco.
+    assert not pastas.disponivel(str(destino), str(destino)[:-1])
+    assert not pastas.disponivel(str(destino), "")
+
+
 def test_resto_de_copia_interrompida_e_limpo(con, pasta, destino):
     encher(con, pasta, provas=1)
     (destino / "copia-de-estudo-2026-01-01-000000.zip.parcial").write_bytes(b"meia copia")

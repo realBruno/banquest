@@ -29,11 +29,15 @@ def disponivel(pasta, montada_em):
     """Se a pasta existe e continua no mesmo disco.
 
     Com o disco externo desligado, uma pasta vazia de mesmo nome pode existir no disco do
-    computador. Gravar nela daria a impressão de que há uma cópia fora.
+    computador. Gravar nela daria a impressão de que há uma cópia fora. Nesse caso, o disco
+    encontrado está acima do anotado. No Docker acontece o contrário: a pasta chega ligada sozinha, abaixo dele.
     """
     try:
-        return os.path.isdir(pasta) and os.access(pasta, os.W_OK | os.X_OK) and montagem(pasta) == montada_em
-    except OSError:
+        if not (os.path.isdir(pasta) and os.access(pasta, os.W_OK | os.X_OK)):
+            return False
+        atual = montagem(pasta)
+        return bool(montada_em) and os.path.commonpath((atual, montada_em)) == montada_em
+    except (OSError, ValueError):
         return False
 
 
