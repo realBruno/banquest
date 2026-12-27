@@ -9,6 +9,20 @@ navegador e acompanha o seu desempenho. As questões, as respostas e as anotaç�
 **O Banquest vem sem nenhuma questão.** O conteúdo é você quem traz, das provas e dos gabaritos oficiais que as bancas
 publicam.
 
+## Telas
+
+As questões, os órgãos e as bancas das imagens são inventados.
+
+![Tela inicial: cadernos abertos por último, desempenho dos últimos sete dias e calendário da meta de estudo](imagens/inicio.png)
+
+| Resolver | Estatísticas |
+|---|---|
+| ![Questão de múltipla escolha respondida, com a alternativa certa em verde](imagens/questao.png) | ![Porcentagem de acertos, acertos e erros e gráfico por matéria](imagens/estatisticas.png) |
+| **Raio-X da banca** | **Tema escuro** |
+| ![Matérias que a banca mais cobra, com a porcentagem de cada uma](imagens/raio-x.png) | ![A tela inicial no tema escuro](imagens/inicio-escuro.png) |
+
+<img src="imagens/celular.png" alt="Uma questão aberta no celular" width="280">
+
 ## O que ele faz
 
 - **Importar:** lê a prova e o gabarito em PDF, ou uma planilha do Excel. Você confere tudo antes de gravar. Dá para
