@@ -6,6 +6,7 @@ COPY requisitos.txt .
 RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore -r requisitos.txt
 
 COPY programa ./programa
+RUN chmod -R a+rX programa
 
 # /dados guarda as questões, as respostas e as figuras; /copias, as cópias de segurança. Os dois ficam fora do contêiner.
 RUN mkdir /dados /copias && chown 1000:1000 /dados /copias
