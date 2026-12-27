@@ -24,6 +24,17 @@ def _cru(bloco):
     return {"lines": linhas}
 
 
+class _Pagina(dict):
+    """A página inventada: o que está desenhado em cada letra e o que o documento inteiro escreve."""
+
+    def __init__(self, desenhos=(), documento=()):
+        super().__init__(desenhos)
+        self.parent, self.documento = [self], list(documento)
+
+    def get_text(self, _):
+        return {"blocks": self.documento}
+
+
 @pytest.fixture
 def desenhos(monkeypatch):
     """No lugar da página, cada fonte inventada sabe o que está desenhado em cada letra dela."""
@@ -39,7 +50,7 @@ def desenhos(monkeypatch):
 
 
 def test_cada_letra_vira_o_sinal_do_desenho_dela(desenhos):
-    pagina = {"÷": "→", "v": "∧", "w": "∨", "R": "ℓ", "!": "−"}
+    pagina = _Pagina({"÷": "→", "v": "∧", "w": "∨", "R": "ℓ", "!": "−"})
     bloco = _bloco(_span("TT1A0o00", "a forma P"), _span("TT1A1o00", "÷"), _span("TT1A0o00", "(Q"), _span("TT1A1o00", "v"), _span("TT1A0o00", "R) vale, na linha "), _span("TTE1A2oI00", "R"), _span("TT1A0o00", ".3"))
     sinais.Sinais().acertar(pagina, [bloco], lambda: [_cru(bloco)])
     assert "".join(s["text"] for s in bloco["lines"][0]["spans"]) == "a forma P→(Q∧R) vale, na linha ℓ.3"
@@ -47,15 +58,24 @@ def test_cada_letra_vira_o_sinal_do_desenho_dela(desenhos):
 
 def test_letra_que_e_mesmo_a_letra_fica(desenhos):
     bloco = _bloco(_span("TT1A0o00", "v"), _span("Times-Roman", "÷"), _span("TT1A0o00", "P"))
-    sinais.Sinais().acertar({}, [bloco], lambda: [_cru(bloco)])
+    sinais.Sinais().acertar(_Pagina(), [bloco], lambda: [_cru(bloco)])
     assert [s["text"] for s in bloco["lines"][0]["spans"]] == ["v", "÷", "P"]
+
+
+def test_a_letra_solta_da_fonte_que_escreve_palavras_e_ela_mesma(desenhos):
+    """O "r" itálico, sozinho num pedaço de linha, parecia a seta de um vetor e sumia do documento inteiro: aqui, com o "v"."""
+    palavras = [_bloco(_span("TT1A1o00", palavra)) for palavra in ("muralha", "de fogo no servidor", "cavalo")]
+    for documento, esperado in ((palavras, "v"), ([], "∧")):
+        bloco = _bloco(_span("TT1A0o00", "o P"), _span("TT1A1o00", "v"))
+        sinais.Sinais().acertar(_Pagina({"v": "∧"}, documento), [bloco], lambda bloco=bloco: [_cru(bloco)])
+        assert bloco["lines"][0]["spans"][1]["text"] == esperado
 
 
 def test_cada_letra_de_cada_fonte_e_olhada_uma_vez_so(desenhos):
     trocas = sinais.Sinais()
     for _ in range(3):
         cru = _cru(_bloco(_span("TT1A1o00", "÷"), _span("TT1A1o00", "÷"), _span("TT9F0o00", "÷")))
-        trocas.acertar({"÷": "→"}, [cru], None)
+        trocas.acertar(_Pagina({"÷": "→"}), [cru], None)
         assert [c["c"] for s in cru["lines"][0]["spans"] for c in s["chars"]] == ["→"] * 3
     assert desenhos == ["÷", "÷"]
 
@@ -93,17 +113,17 @@ def test_o_leitor_usa_os_sinais(monkeypatch):
 
 def test_a_tabela_da_fonte_symbol():
     bloco = _bloco(_span("ABCDEF+SymbolMT", "\uf06c"), _span("Arial", " = 20 "), _span("Symbol", "\uf0b0"), _span("Arial", "C e x "), _span("Symbol", "\uf0a3\uf0e6"), _span("Wingdings-Regular", "\uf0e0"), _span("Wingdings3", "\uf0c0"))
-    sinais.Sinais().acertar({}, [bloco], lambda: [_cru(bloco)])
+    sinais.Sinais().acertar(_Pagina(), [bloco], lambda: [_cru(bloco)])
     assert "".join(s["text"] for s in bloco["lines"][0]["spans"]) == "λ = 20 °C e x ≤→"
 
 
 def test_as_setas_da_wingdings_3_e_as_marcas_da_wingdings_2():
     """"A → B", de dependência funcional, usa a Wingdings 3: a seta sumia e ficava "A B"."""
     bloco = _bloco(_span("Arial", "A"), _span("ABCDEF+Wingdings3", "\uf022"), _span("Arial", "B "), _span("Wingdings 2", "\uf050\uf06a"), _span("Wingdings", "\uf081\uf0ab"))
-    sinais.Sinais().acertar({}, [bloco], lambda: [_cru(bloco)])
+    sinais.Sinais().acertar(_Pagina(), [bloco], lambda: [_cru(bloco)])
     assert "".join(s["text"] for s in bloco["lines"][0]["spans"]) == "A→B ✓①①★"
     bloco = _bloco(_span("Arial", "aux "), _span("Wingdings-Regular", "Å"), _span("Arial", " 10; Æ; "), _span("Webdings", "\uf03d"), _span("Wingdings3", "\uf044"))
-    sinais.Sinais().acertar({}, [bloco], lambda: [_cru(bloco)])
+    sinais.Sinais().acertar(_Pagina(), [bloco], lambda: [_cru(bloco)])
     assert "".join(s["text"] for s in bloco["lines"][0]["spans"]) == "aux ← 10; Æ; ->⇌"
 
 

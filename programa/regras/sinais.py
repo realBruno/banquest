@@ -13,7 +13,7 @@ Quando a fonte perdeu o nome, o desenho confirma que ela é a Symbol.
 
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from functools import cache
 from pathlib import Path
 
@@ -114,12 +114,16 @@ class Sinais:
 
     def __init__(self):
         self.trocas = {}  # {(fonte, letra): o sinal, ou None}
+        self._de_palavras = None  # as fontes sem nome que escrevem palavras no documento
 
     def acertar(self, pagina, blocos, letra_por_letra):
         """Troca, nos blocos da página ("dict" ou "rawdict"), as letras que são sinais. `letra_por_letra()` devolve os blocos "rawdict"."""
         self._da_area_privada(pagina, blocos, letra_por_letra)
         suspeitos = [s for b in blocos for l in b.get("lines", []) for s in l["spans"] if _SEM_NOME.match(s["font"])]
         novos = {(s["font"], c) for s in suspeitos for c in self._sozinhas(s) if c in _conhecidos()} - self.trocas.keys()
+        if any(c.isalnum() for _, c in novos):
+            palavras = self._fontes_de_palavras(pagina)
+            novos = {(fonte, c) for fonte, c in novos if not (c.isalnum() and fonte in palavras)}
         if novos:
             crus = blocos if "chars" in suspeitos[0] else letra_por_letra()
             for s in [s for b in crus for l in b.get("lines", []) if abs(l["dir"][0] - 1) < 0.01 for s in l["spans"]]:
@@ -129,6 +133,15 @@ class Sinais:
                         novos.discard(chave)
                         self.trocas[chave] = qual(c["c"], *desenho(pagina, c, s["size"]))
         self._trocar(suspeitos)
+
+    def _fontes_de_palavras(self, pagina):
+        """As fontes sem nome que escrevem palavras ("firewall"). Nelas a letra é ela mesma: o "r" itálico, sozinho, parecia a
+        seta de um vetor e sumia do documento inteiro ("proxy" virava "poxy")."""
+        if self._de_palavras is None:
+            vezes = Counter(s["font"] for folha in pagina.parent for b in folha.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]
+                            if _SEM_NOME.match(s["font"]) and re.search(r"(?=[^\W\d_]*[aeiou])[a-z]{4,}", s["text"]))  # fmt: skip
+            self._de_palavras = {fonte for fonte, n in vezes.items() if n >= 3}
+        return self._de_palavras
 
     def _da_area_privada(self, pagina, blocos, letra_por_letra):
         """Os códigos da fonte Symbol ("\uf06c") viram os sinais dela."""

@@ -640,6 +640,15 @@ def _lacunas_entre_pedacos(linhas, tracos, letras, numero, figuras, desenhos=())
     return saida
 
 
+def _e_regua(risco, letras):
+    """O risco comprido que passa do começo ou do fim das palavras em cima dele separa uma questão da outra (ou fecha
+    a coluna): não é sublinhado. As provas do Cebraspe têm um embaixo da última linha de cada questão."""
+    if risco.width <= 60:
+        return False
+    em_cima = [(x0, x1) for x0, _, x1, y1 in letras if y1 - 3.5 <= risco.y0 <= y1 + 2.5 and risco.x0 - 1 <= (x0 + x1) / 2 <= risco.x1 + 1]
+    return bool(em_cima) and (min(x for x, _ in em_cima) - risco.x0 > 9 or risco.x1 - max(x for _, x in em_cima) > 9)
+
+
 def _pedacos_do_span(span, tracos):
     """[(texto, estilo)] de um pedaço de texto do PDF. O sublinhado pode pegar só parte dele (uma
     palavra no meio da linha): aí se olha letra por letra."""
@@ -990,6 +999,7 @@ def _linhas_da_pagina(pagina, numero, tracos, figuras, desenhos=(), dos_sinais=N
     (dos_sinais or sinais.Sinais()).acertar(pagina, blocos, lambda: pagina.get_text("rawdict", textpage=texto_da_pagina)["blocks"])
     _juntar_letras_espacadas(blocos, lambda: pagina.get_text("rawdict", textpage=texto_da_pagina)["blocks"])
     letras_da_pagina = _letras_da_pagina(blocos, desenhos) if tracos else []
+    sublinhados = [t for t in tracos if not _e_regua(t, letras_da_pagina)]
     # Onde há letra que se vê: o texto branco por cima ou por baixo dela não aparece.
     escuros = [pymupdf.Rect(s["bbox"]) for b in blocos for l in b.get("lines", []) for s in l["spans"]
                if s.get("text", "").strip() and not _cor_branca(s.get("color", 0))]
@@ -1045,7 +1055,7 @@ def _linhas_da_pagina(pagina, numero, tracos, figuras, desenhos=(), dos_sinais=N
                 if sobre:
                     pedacos.append((sobre, (False, False, False)))
                 else:
-                    pedacos += _pedacos_do_span(s, tracos)
+                    pedacos += _pedacos_do_span(s, sublinhados)
             if not any(p.strip() for p, _ in pedacos):
                 continue
             simples = re.sub(" {2,}", " ", "".join(p for p, _ in pedacos))

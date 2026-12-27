@@ -1097,6 +1097,22 @@ def test_sublinhado_comprido_na_ultima_linha_da_pagina():
     assert "__" not in _pagina_com_riscos(escrever(trecho + 60))
 
 
+def test_o_risco_que_separa_as_questoes_nao_e_sublinhado():
+    """Embaixo da última linha da questão há um risco da largura da coluna; o da palavra sublinhada continua valendo."""
+
+    def na_pagina(pagina):
+        pagina.insert_text((60, 400), "A capivara inventada dorme de dia e, no fim da tarde,", fontsize=10)
+        pagina.insert_text((60, 412), "nada no lago da praça.", fontsize=10)
+        pagina.draw_line((52, 414), (330, 414), width=0.9)
+        antes, palavra = (pymupdf.get_text_length(t, fontsize=10) for t in ("O barco ", "azul e amarelo do Tonico"))
+        pagina.insert_text((60, 440), "O barco azul e amarelo do Tonico voltou", fontsize=10)
+        pagina.draw_line((60 + antes, 441.5), (60 + antes + palavra, 441.5), width=0.5)
+
+    lido = _pagina_com_riscos(na_pagina)
+    assert "nada no lago da praça." in lido and "__nada" not in lido
+    assert "O barco __azul e amarelo do Tonico__ voltou" in lido
+
+
 def _folha(caminho, linhas):
     """Um PDF de gabarito, uma linha de texto embaixo da outra."""
     import pymupdf
