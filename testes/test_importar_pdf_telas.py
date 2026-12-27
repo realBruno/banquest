@@ -72,10 +72,18 @@ def test_corrigir_o_texto_de_1_a_5_na_conferencia_muda_nas_cinco(tela, no_ar, tm
     assert tela.get_by_role("textbox", name="Texto associado", exact=True).input_value().endswith("Corrigido na conferência.")
     abrir_questao(tela, 6)
     assert tela.get_by_role("button", name="Ligar um texto associado").is_visible()
-    with no_ar.banco() as con:
-        aberta = importacao.abrir(con, imp)
-    por_id = {t["id"]: t["conteudo"] for t in aberta["textos"]}
-    assert all(por_id[q["texto"]].endswith("Corrigido na conferência.") for q in aberta["questoes"][:5])
+
+    def textos_das_cinco():
+        with no_ar.banco() as con:
+            aberta = importacao.abrir(con, imp)
+        por_id = {t["id"]: t["conteudo"] for t in aberta["textos"]}
+        return [por_id[q["texto"]] for q in aberta["questoes"][:5]]
+
+    # A tela grava sozinha, instantes depois de a pessoa parar de digitar.
+    limite = time.monotonic() + 15
+    while not all(t.endswith("Corrigido na conferência.") for t in textos_das_cinco()):
+        assert time.monotonic() < limite, "a correção não chegou ao banco"
+        tela.wait_for_timeout(100)
 
 
 def test_pagina_original_ao_lado_leva_ao_trecho(tela, no_ar, tmp_path):

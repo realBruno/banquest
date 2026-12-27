@@ -113,10 +113,13 @@ def limpar_sobras(pasta, con):
     # Com dados danificados guardados à parte, as imagens deles ainda podem ser precisas.
     if not any((Path(pasta) / "antes-de-restaurar").glob("dados-com-defeito-*")):
         usados = em_uso(con)
-        for arquivo in (Path(pasta) / "arquivos").glob("*/*"):
-            if arquivo.is_file() and arquivo.name not in usados:
-                arquivo.unlink(missing_ok=True)
-                apagados += 1
+        # scandir não pergunta nada ao disco sobre cada arquivo: num HD, com milhares de imagens, isso poupa muitos segundos.
+        raiz = Path(pasta) / "arquivos"
+        for grupo in os.scandir(raiz) if raiz.is_dir() else ():
+            for arquivo in os.scandir(grupo.path) if grupo.is_dir() else ():
+                if arquivo.name not in usados and arquivo.is_file():
+                    Path(arquivo.path).unlink(missing_ok=True)
+                    apagados += 1
     for sobra in (Path(pasta) / "temporario").iterdir():
         if sobra.is_file():
             sobra.unlink(missing_ok=True)
