@@ -6,6 +6,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+from programa.__main__ import por_na_memoria
+
 PROJETO = Path(__file__).resolve().parent.parent
 
 
@@ -32,6 +34,27 @@ def test_erro_ao_abrir_mostra_janela_e_registra_na_pasta_certa(tmp_path):
     assert "O programa não conseguiu abrir." in chamado.read_text()
     assert "PermissionError" in chamado.read_text()
     assert not real.exists(), "o erro de uma pasta de teste não vai para a pasta dos dados reais"
+
+
+def test_hd_desligado_e_explicado_e_nao_vira_banco_vazio(tmp_path):
+    """Com os dados num HD, a pasta de sempre é um atalho para lá. Sem o HD, o atalho não leva a nada."""
+    no_hd = tmp_path / "hd" / "dados"
+    atalho = tmp_path / "dados"
+    atalho.symlink_to(no_hd)
+    pedido = [sys.executable, "-m", "programa", "--dados", str(atalho), "--sem-janela"]
+    saida = subprocess.run(pedido, cwd=PROJETO, capture_output=True, text=True, timeout=30, env={"PATH": "", "HOME": str(tmp_path)})
+    assert saida.returncode == 1
+    assert str(no_hd) in saida.stderr and "ligue-o" in saida.stderr
+    assert not no_hd.exists()
+
+
+def test_o_banco_vai_inteiro_para_a_memoria_ao_abrir(tmp_path, monkeypatch):
+    arquivo = tmp_path / "dados.sqlite"
+    arquivo.write_bytes(b"x" * (9 << 20))
+    assert por_na_memoria(arquivo)
+    assert not por_na_memoria(tmp_path / "nao-existe.sqlite")
+    monkeypatch.setattr("os.sysconf", lambda nome: 1024)  # 1 MB de memória: não caberia
+    assert not por_na_memoria(arquivo)
 
 
 def test_o_programa_ja_aberto_responde_na_mesma_pasta(tmp_path):

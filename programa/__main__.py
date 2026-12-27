@@ -7,6 +7,7 @@ com o computador. Aberto de novo pelo ícone, só mostra outra aba no mesmo ende
 import argparse
 import fcntl
 import errno
+import os
 import shutil
 import signal
 import subprocess
@@ -58,6 +59,24 @@ def arrumar_casa(programa):
             arquivos.limpar_sobras(programa.pasta, con)
 
 
+def por_na_memoria(arquivo):
+    """Lê o banco inteiro de uma vez, para o sistema guardá-lo na memória.
+
+    Num HD, buscar cada pedaço na hora faz a primeira tela demorar mais de um minuto; lido em ordem, o arquivo
+    todo leva uns dez segundos. Com pouca memória não adianta: o sistema jogaria fora o começo para pôr o fim.
+    """
+    try:
+        memoria = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        if os.path.getsize(arquivo) > memoria / 4:
+            return False
+        with open(arquivo, "rb", buffering=0) as entrada:
+            while entrada.read(4 << 20):
+                pass
+        return True
+    except (OSError, ValueError):
+        return False  # é só para ganhar tempo
+
+
 def mostrar_erro(texto):
     """Aberto pelo ícone, não há terminal: a mensagem aparece numa janela do sistema."""
     print(texto, file=sys.stderr)
@@ -100,6 +119,8 @@ def main():
 
 def abrir(opcoes):
     pasta = Path(opcoes.dados) if opcoes.dados else banco.pasta_padrao()
+    if pasta.is_symlink() and not pasta.exists():
+        sys.exit(f"Os seus dados ficam em {os.path.realpath(pasta)}, e essa pasta não apareceu. Se ela fica num HD, ligue-o e tente de novo.")
     pasta.mkdir(parents=True, exist_ok=True)
     trava = open(pasta / "programa.trava", "a+", encoding="utf-8")
     try:
@@ -113,6 +134,7 @@ def abrir(opcoes):
         return
 
     trava.truncate(0)
+    threading.Thread(target=por_na_memoria, args=(pasta / banco.NOME_DO_BANCO,), daemon=True).start()
     programa = Programa(pasta, de_teste=bool(opcoes.dados), no_conteiner=opcoes.no_conteiner, rede_do_docker=opcoes.rede_do_docker)
     arrumar_casa(programa)
     # Os dados de teste usam uma porta livre: podem ficar abertos junto com os de verdade.
