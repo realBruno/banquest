@@ -1,0 +1,27 @@
+# docker compose up -d          instala e liga; depois, abra http://localhost:8641
+# docker compose stop           desliga
+# docker compose up -d --build  atualiza depois de mudar o programa
+#
+# Para mudar alguma coisa, copie exemplo.env para .env e edite. Os seus dados não ficam dentro do contêiner.
+# No Windows e no Mac, veja compose.portas.yaml.
+name: banquest
+
+services:
+  banquest:
+    build: .
+    image: banquest
+    container_name: banquest
+    restart: unless-stopped # volta sozinho quando o computador liga
+    user: "${BANQUEST_USUARIO:-1000:1000}"
+    # A rede do próprio computador: funciona também com VPN ligada. O programa só atende este computador
+    # (127.0.0.1) e, se você ligar em Preferências, os aparelhos que autorizar.
+    network_mode: host
+    environment:
+      TZ: "${TZ:-America/Sao_Paulo}"
+    volumes:
+      - "${BANQUEST_DADOS:-dados}:/dados"
+      - "${BANQUEST_COPIAS:-copias}:/copias"
+
+volumes:
+  dados:
+  copias:

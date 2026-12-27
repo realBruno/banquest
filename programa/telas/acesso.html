@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR" translate="no" data-tema="sistema" data-letra="100" data-espacamento="normal">
+<head>
+  <meta charset="utf-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{NOME}}: pedir acesso</title>
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/estilo.css">
+  <script type="module" src="/acesso.js"></script>
+</head>
+<body class="pagina-de-acesso">
+  <main class="acesso folha pilha" id="conteudo">
+    <p class="rotulo">{{NOME}}</p>
+    <h1>Este aparelho ainda não tem acesso</h1>
+    <section class="pilha" data-inicio>
+      <p>Para usar o programa por aqui, peça acesso e autorize no computador. É só na primeira vez: depois, este aparelho fica autorizado até ser removido da lista.</p>
+      <button type="button" class="botao principal" data-pedir>Pedir acesso</button>
+    </section>
+    <section class="pilha" data-esperando hidden>
+      <p>No computador, abra <strong>Preferências</strong>, depois <strong>Celular</strong>, e digite este código:</p>
+      <p class="codigo-de-acesso" data-codigo aria-live="polite"></p>
+      <p class="apoio" data-situacao role="status">Esperando a autorização. O pedido vale por 10 minutos.</p>
+    </section>
+    <section class="pilha" data-parou hidden>
+      <p data-motivo role="alert"></p>
+      <button type="button" class="botao" data-de-novo>Pedir de novo</button>
+    </section>
+  </main>
+</body>
+</html>

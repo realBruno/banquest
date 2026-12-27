@@ -1,0 +1,25 @@
+# Para Windows e Mac, onde o Docker não usa a rede do próprio computador:
+#
+#   docker compose -f compose.portas.yaml up -d
+name: banquest
+
+services:
+  banquest:
+    build: .
+    image: banquest
+    container_name: banquest
+    command: ["python", "-m", "programa", "--no-conteiner", "--rede-do-docker", "--sem-navegador"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BANQUEST_PORTA:-8641}:8641" # só este computador
+      - "8642:8642" # ninguém responde aqui enquanto o celular estiver em "Não"
+    environment:
+      TZ: "${TZ:-America/Sao_Paulo}"
+      BANQUEST_NA_REDE: "${BANQUEST_NA_REDE:-}"
+    volumes:
+      - "${BANQUEST_DADOS:-dados}:/dados"
+      - "${BANQUEST_COPIAS:-copias}:/copias"
+
+volumes:
+  dados:
+  copias:

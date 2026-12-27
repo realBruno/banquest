@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR" translate="no" data-onde="{{ONDE}}" data-tema="{{TEMA}}" data-letra="{{LETRA}}" data-espacamento="{{ESPACAMENTO}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{DESCRICAO}}">
+  <title>{{TITULO}}</title>
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/estilo.css">
+  <script type="module" src="/js/principal.js"></script>
+</head>
+<body>
+  <a class="pular" href="#conteudo" id="pular">Pular para o conteúdo</a>
+  <header class="topo">
+    <button type="button" class="botao discreto" id="abrir-menu" aria-expanded="false" aria-controls="menu">Menu</button>
+    <span class="topo-nome"><img src="/icone.svg" alt="" width="22" height="22">{{NOME}}</span>
+    <span class="selo-teste"{{SEM_SELO}}>Dados de teste</span>
+  </header>
+  <nav class="menu" id="menu" aria-label="Principal">
+    <a class="marca" href="#/inicio"><img src="/icone.svg" alt="" width="22" height="22">{{NOME}}</a>
+    <p class="selo-teste marca-teste"{{SEM_SELO}}>Dados de teste. Os seus dados reais não aparecem aqui.</p>
+    <ul id="menu-itens"></ul>
+  </nav>
+  <main id="conteudo" tabindex="-1"></main>
+  <div id="espera" class="espera" role="status" hidden>Trabalhando…</div>
+  <div id="avisos" class="avisos" role="status" aria-live="polite"></div>
+</body>
+</html>

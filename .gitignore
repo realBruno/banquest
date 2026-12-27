@@ -1,0 +1,14 @@
+# Os seus dados nunca entram no repositório.
+.env
+dados/
+copias/
+arquivos/
+*.sqlite
+*.sqlite-*
+*.pdf
+para-experimentar/
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

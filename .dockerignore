@@ -1,0 +1,6 @@
+# Só o programa entra no contêiner. Os dados ficam fora dele (ver compose.yaml).
+*
+!programa
+!requisitos.txt
+**/__pycache__
+**/*.pyc
