@@ -219,21 +219,16 @@ def test_assunto_movido_leva_as_respostas_para_a_materia_nova(con):
     assert linhas[0]["assuntos"][0]["nome"] == "Atos"
 
 
-def test_filtros_de_materia_banca_e_dificuldade(con):
+def test_filtros_de_materia_e_banca(con):
     a, _ = arvore.criar(con, "Matéria A")
     _, de_a = fabrica.prova(con, 3, no=a, banca="Banca Um")
     _, outras = fabrica.prova(con, 2, banca="Banca Dois", orgao="Outro")
-    con.execute("UPDATE questao SET dificuldade = 4 WHERE codigo = ?", (outras[0],))
     for c in de_a + outras:
         responder(con, c)
     assert desempenho(con, nos=[a])["totais"]["resolvidas"] == 3
     assert desempenho(con, nos=[0])["totais"]["resolvidas"] == 2  # sem matéria
     assert desempenho(con, bancas=["Banca Dois"])["totais"]["resolvidas"] == 2
-    assert desempenho(con, dificuldades=[4])["totais"]["resolvidas"] == 1
-    assert desempenho(con, dificuldades=[0])["totais"]["resolvidas"] == 4
     assert [b["valor"] for b in estatisticas.valores(con)["bancas"]] == ["Banca Dois", "Banca Um"]
-    faixas = {d["valor"]: d["respostas"] for d in estatisticas.valores(con)["dificuldades"]}
-    assert faixas == {1: 0, 2: 0, 3: 0, 4: 1, 5: 0, 0: 4}
 
 
 @pytest.mark.criterio("estatisticas.md", 12)

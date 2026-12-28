@@ -38,13 +38,14 @@ export async function abrir(raiz, endereco) {
   // Barra do caderno: caminho, cronômetro com pausa, modo leitura e largura
 
   const mostrador = h('span.cronometro.numeros', { 'aria-label': 'Tempo no caderno', 'data-cronometro': '' });
-  const pausar = botao('', () => trocarPausa(), { tipo: 'discreto pequeno', 'data-pausar': '' });
-  const leitura = botao([icone('leitura'), 'Leitura'], () => trocarLeitura(), { tipo: 'discreto pequeno', tecla: 'L', title: 'Modo leitura: esconde o menu (tecla L)', 'aria-pressed': String(document.body.classList.contains('modo-leitura')) });
-  const larga = botao([icone('largura'), 'Largura'], () => trocarLargura(), { tipo: 'discreto pequeno so-larga', title: 'Usar a largura toda da janela', 'aria-pressed': String(largura === 'larga') });
+  const pausar = botao('', () => trocarPausa(), { tipo: 'discreto pequeno so-icone', 'data-pausar': '' });
+  const leitura = botao(icone('leitura'), () => trocarLeitura(), { tipo: 'discreto pequeno so-icone', 'aria-label': 'Modo leitura', atalho: 'L', title: 'Modo leitura: esconde o menu (tecla L)', 'aria-pressed': String(document.body.classList.contains('modo-leitura')) });
+  const larga = botao(icone('largura'), () => trocarLargura(), { tipo: 'discreto pequeno so-icone so-larga', 'aria-label': 'Usar a largura toda', title: 'Usar a largura toda da janela', 'aria-pressed': String(largura === 'larga') });
   function desenharRelogio() {
     mostrador.textContent = tempoEscrito(segundos(relogio));
     if (pausar.getAttribute('aria-pressed') === String(relogio.pausado)) return; // só o tempo andou
-    trocar(pausar, icone(relogio.pausado ? 'continuar' : 'pausar'), relogio.pausado ? 'Continuar' : 'Pausar', h('kbd', { 'aria-hidden': 'true' }, 'P'));
+    trocar(pausar, icone(relogio.pausado ? 'continuar' : 'pausar'), h('span.so-leitor', relogio.pausado ? 'Continuar' : 'Pausar'));
+    pausar.title = `${relogio.pausado ? 'Continuar' : 'Pausar'} o cronômetro (tecla P)`;
     pausar.setAttribute('aria-pressed', String(relogio.pausado));
     mostrador.classList.toggle('pausado', relogio.pausado);
   }
@@ -60,7 +61,7 @@ export async function abrir(raiz, endereco) {
   }
   function trocarLargura() {
     largura = largura === 'larga' ? 'normal' : 'larga';
-    raiz.querySelector('.area-do-caderno')?.classList.toggle('larga', largura === 'larga');
+    raiz.classList.toggle('tela-larga', largura === 'larga');
     larga.setAttribute('aria-pressed', String(largura === 'larga'));
   }
   desenharRelogio();
@@ -88,8 +89,8 @@ export async function abrir(raiz, endereco) {
       h('h1', { tabindex: -1 }, caderno.nome)),
     h('div.linha.barra-do-caderno', h('span.linha.tempo-do-caderno', mostrador, pausar), leitura, larga,
       caderno.itens.length > 0 && h('a.botao.pequeno', { href: `#/simulados/novo?caderno=${id}` }, icone('simulados'), 'Fazer simulado'))),
-    abas,
-    h('div.area-do-caderno', { classe: largura === 'larga' ? 'larga' : '' }, conteudo));
+    abas, conteudo);
+  raiz.classList.toggle('tela-larga', largura === 'larga');
 
   const comuns = [
     { tecla: 'p', nome: 'Pausar ou continuar o cronômetro', quando: (e) => !e.shiftKey, acao: trocarPausa },
@@ -112,6 +113,8 @@ export async function abrir(raiz, endereco) {
       aoPlacar: () => {},
       aoRecarregar: (posicao) => location.replace(`#/caderno/${id}/questoes?n=${posicao + 1}&r=${Date.now()}`),
     });
+    // O número pedido no endereço vale uma vez: ao voltar, vale a questão em que a pessoa parou.
+    if (endereco.consulta.has('n')) history.replaceState(history.state, '', `#/caderno/${id}/questoes`);
     usarAtalhos([...comuns, ...resolucao.atalhos]);
     // Guarda logo a posição ao trocar de questão, além de tempos em tempos.
     let ultima = null;

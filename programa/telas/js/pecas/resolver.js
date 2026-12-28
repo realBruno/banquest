@@ -1,10 +1,12 @@
 // A questão para resolver: no caderno, com placar e navegação, ou sozinha, fora de cadernos (D40).
 
 import {
-  api, avisar, botao, caixa, campo, confirmar, contar, dataHora, emOrdem, ErroDoPrograma, formatar, h, mostrarErro, noCelular, numero, tentar, trocar,
+  api, avisar, botao, caixa, campo, confirmar, contar, dataHora, emOrdem, ErroDoPrograma, formatar, h, mostrarErro, noCelular, numero, opcao, tentar, trocar,
 } from '../base.js';
 import { descartarGuardada, guardadaEm, guardar, novaChave } from '../fila.js';
 import { icone } from '../icones.js';
+import { atualizarContas, mostrarAtalhos } from '../principal.js';
+import { porNoAlto } from '../rolagem.js';
 import { comemorar } from './comemoracao.js';
 import { campoDeCaderno } from './destino.js';
 import { agir } from './espacada.js';
@@ -13,6 +15,8 @@ import { LETRAS, preenchidas, respostaPorExtenso } from './questao.js';
 // Posições do item compacto que o caderno manda.
 const Q = 0; const E = 1; const M = 2; const F = 3; const A = 4; const T = 5; const TIPO = 6;
 const INCENTIVOS = ['Muito bem! Você acertou.', 'Isso mesmo! Você acertou.', 'Certo! Você acertou.', 'Acertou! Continue assim.'];
+// À vista ficam os quatro mais usados; o resto está em "Mais".
+const A_VISTA = ['comentario', 'favorita', 'anotacao', 'reporte'];
 const PAINEIS = {
   comentario: { nome: 'Comentário', tecla: 'S', titulo: 'Comentário da solução' },
   teoria: { nome: 'Nota do assunto', tecla: 'T', titulo: 'Nota do assunto' },
@@ -20,6 +24,7 @@ const PAINEIS = {
   anotacao: { nome: 'Anotação', tecla: 'O', titulo: 'Anotação' },
   desempenho: { nome: 'Desempenho', tecla: 'H', titulo: 'Seu desempenho nesta questão' },
   informacoes: { nome: 'Informações', tecla: 'I', titulo: 'Informações da questão' },
+  reporte: { nome: 'Reportar', tecla: 'Q', titulo: 'Reportar um erro nesta questão' },
 };
 
 const porcento = (valor) => (valor === null || valor === undefined ? '—' : `${valor.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`);
@@ -37,7 +42,7 @@ export const tempoEscrito = (segundos) => {
  * Devolve { atalhos, sair, atual }.
  */
 // `responderEm`: para onde vai a resposta fora de cadernos (a sessão de revisão usa o próprio endereço).
-export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 0, relogio, ocultar, aoPlacar, aoRecarregar, responderEm = null, aoResponder = null }) {
+export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 0, relogio, ocultar, vizinhas = null, aoPlacar, aoRecarregar, responderEm = null, aoResponder = null }) {
   const itens = caderno?.itens ?? [];
   const topicos = caderno?.topicos ?? [];
   const base = caderno ? `/api/cadernos/${caderno.id}/questoes` : '/api/resolver';
@@ -58,32 +63,24 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
   const historico = [];
   const placar = caderno ? { ...caderno.placar } : null;
 
-  // Cabeçalho: onde se está, placar com a barra de andamento, assunto e origem.
-  const posicao = h('h2.posicao');
-  const lugarDoPlacar = h('div.lugar-do-placar');
+  // Cabeçalho: só onde se está, o andamento e uma linha com o assunto e a prova. O enunciado vem logo abaixo.
+  const posicao = h('h2.posicao', { hidden: !caderno && !vizinhas });
+  const lugarDoPlacar = h('span.lugar-do-placar');
   const andamento = h('div.andamento-do-caderno', { 'aria-hidden': 'true', hidden: true });
-  const assuntoDaQuestao = h('p.assunto');
-  const origem = h('p.origem-da-questao');
+  const sobre = h('p.sobre-a-questao');
   const numeroPedido = h('input', { type: 'number', id: 'ir-para', min: 1, step: 1, inputmode: 'numeric', placeholder: 'nº', 'aria-label': 'Número da questão' });
-  const seta = (nome, desenho, acao, tecla, atalho) => botao(icone(desenho), acao, {
-    tipo: 'discreto pequeno so-icone passo-da-questao', atalho, 'aria-label': nome, title: `${nome} (tecla ${tecla})`,
-  });
   const identificacao = h('header.identificacao', { hidden: true },
-    h('div.linha.entre',
-      h('div.linha.junta', caderno && seta('Anterior', 'anterior', () => anterior(), '←', 'ArrowLeft'), posicao, caderno && seta('Próxima', 'proxima', () => proxima(), '→', 'ArrowRight'),
-        caderno && h('form.linha.ir-para', { onsubmit: (e) => { e.preventDefault(); irPara(numeroPedido.value); } },
-          h('label', { for: 'ir-para' }, 'Ir para'), numeroPedido, h('button.botao.pequeno.discreto', { type: 'submit' }, 'Ir'))),
-      placar && lugarDoPlacar),
-    andamento, assuntoDaQuestao, origem);
+    h('div.linha.entre', posicao, placar && lugarDoPlacar), andamento, sobre);
   const botoesDePaineis = h('div.linha.paineis', { role: 'toolbar', 'aria-label': 'Painéis de apoio' });
   const areaDoPainel = h('section.painel', { hidden: true, id: 'painel-da-questao', 'aria-live': 'polite' });
   const corpo = h('div.corpo-da-questao');
   const pendentes = h('div.pendentes', { hidden: true });
   const guardada = h('div.faixa.atencao.resposta-guardada', { hidden: true, role: 'status', 'data-guardada': '' });
-  const navegacao = caderno ? h('nav.navegacao-da-questao', { 'aria-label': 'Navegar no caderno' }) : null;
+  const navegacao = caderno || vizinhas ? h('nav.navegacao-da-questao', { 'aria-label': caderno ? 'Navegar no caderno' : 'Navegar nas questões' }) : null;
   // Os painéis abrem abaixo da questão (regras-gerais.md, "Telas"); ao abrir, o foco vai para dentro deles.
-  trocar(raiz, h('article.folha.resolucao', { 'aria-label': 'Questão' }, identificacao, corpo, guardada, pendentes, botoesDePaineis, areaDoPainel, navegacao,
-    h('p.apoio.rodape-da-questao.so-larga', 'Teclas: ', h('kbd', '?'), ' mostra a lista de atalhos.')));
+  const artigo = h('article.folha.resolucao', { 'aria-label': 'Questão', tabindex: -1 }, identificacao, corpo, guardada, pendentes,
+    h('div.barra-da-questao', { classe: navegacao ? 'com-navegacao' : '' }, botoesDePaineis, navegacao), areaDoPainel);
+  trocar(raiz, artigo);
 
   // Tempo de cada questão: soma as vezes em que ela ficou aberta, sem as pausas (DUVIDAS #26)
 
@@ -106,7 +103,8 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
       const cod = caderno ? itens[novaPos][Q] : codigo;
       const nova = await api('GET', `${base}/${cod}`, undefined, { quieto: true });
       guardarTempoVisto();
-      if (caderno && guardar && novaPos !== pos) historico.push(pos);
+      const mudou = Boolean(q) && novaPos !== pos;
+      if (caderno && guardar && mudou) historico.push(pos);
       pos = novaPos;
       q = nova;
       escolhida = q.item?.marcada ?? null;
@@ -116,6 +114,7 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
       vistaDesde = Date.now();
       desenhar();
       if (painel) abrirPainel(painel, { manter: true });
+      if (mudou) { porNoAlto(artigo); artigo.focus({ preventScroll: true }); }
     } catch (erro) {
       mostrarErro(erro);
       if (!q) { falhou = true; naoAbriu(); }
@@ -143,8 +142,8 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
 
   function desenhar() {
     desenharIdentificacao();
+    artigo.dataset.codigo = q.codigo;
     desenharBotoes();
-    desenharOrigem();
     desenharCorpo();
     desenharPendentes();
     desenharGuardada();
@@ -171,21 +170,21 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
   }
   window.addEventListener('resposta-enviada', respostaChegou);
 
-  function ocultavel(nome, rotulo, conteudo) {
-    const oculto = ocultar[nome];
-    return h('span.ocultavel', { 'data-ocultavel': nome },
-      oculto ? h('span.apoio', `${rotulo} oculto`) : conteudo,
-      botao(icone(oculto ? 'olho-fechado' : 'olho'), () => trocarOculto(nome), {
-        tipo: 'discreto pequeno so-icone', 'aria-pressed': String(oculto),
-        'aria-label': `${oculto ? 'Mostrar' : 'Ocultar'} ${rotulo.toLowerCase()}`, title: `${oculto ? 'Mostrar' : 'Ocultar'} ${rotulo.toLowerCase()}`,
-      }));
-  }
-  async function trocarOculto(nome) {
-    ocultar[nome] = !ocultar[nome];
-    desenharIdentificacao();
-    desenharOrigem();
-    raiz.querySelector(`[data-ocultavel="${nome}"] button`)?.focus();
-    await tentar(() => api('PUT', '/api/preferencias', { [`ocultar.${nome}`]: ocultar[nome] }, { quieto: true }));
+  // O que aparece no alto da questão, escolhido em "Mais" e guardado nas preferências.
+  async function escolherOQueAparece() {
+    const linhas = [['assunto', 'Assunto'], ['origem', 'Prova de onde veio'], ...(placar ? [['placar', 'Placar e andamento']] : [])];
+    await caixa({
+      titulo: 'O que aparece na questão',
+      corpo: h('div.pilha.junta', linhas.map(([nome, rotulo]) => opcao('checkbox', rotulo, {
+        checked: !ocultar[nome],
+        onchange: async (e) => {
+          ocultar[nome] = !e.target.checked;
+          desenharIdentificacao();
+          await tentar(() => api('PUT', '/api/preferencias', { [`ocultar.${nome}`]: ocultar[nome] }, { quieto: true }));
+        },
+      }))),
+      acoes: [{ texto: 'Fechar', valor: true, tipo: 'principal' }],
+    });
   }
 
   function textoDoPlacar(p) {
@@ -195,9 +194,12 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
 
   function desenharIdentificacao() {
     identificacao.hidden = false;
-    posicao.textContent = caderno ? `Questão ${numero(pos + 1)} de ${numero(itens.length)}` : `Questão de código ${q.codigo}`;
+    if (caderno) posicao.textContent = `Questão ${numero(pos + 1)} de ${numero(itens.length)}`;
+    else if (vizinhas) posicao.textContent = `Questão ${numero(vizinhas.posicao + 1)} de ${numero(vizinhas.total)}`;
     if (placar) {
-      trocar(lugarDoPlacar, ocultavel('placar', 'Placar', h('span.placar', { 'data-placar': '', role: 'status' }, textoDoPlacar(placar))));
+      lugarDoPlacar.hidden = Boolean(ocultar.placar);
+      trocar(lugarDoPlacar, !ocultar.placar && h('span.placar', { 'data-placar': '', role: 'status', title: textoDoPlacar(placar) },
+        placar.resolvidas > 0 && `${contar(placar.certas, 'acerto', 'acertos')} · ${contar(placar.erradas, 'erro', 'erros')}`));
       andamento.hidden = Boolean(ocultar.placar);
       const partes = [['certas', placar.certas], ['erradas', placar.erradas], ['outras', placar.resolvidas - placar.certas - placar.erradas]];
       trocar(andamento, partes.filter(([, n]) => n > 0).map(([nome, n]) => {
@@ -206,54 +208,54 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
         return parte;
       }));
     }
-    trocar(assuntoDaQuestao, ocultavel('assunto', 'Assunto', q.caminho.length
-      ? h('a', { href: `#/arvore/${q.no}` }, q.caminho.join(' › '))
-      : h('span.apoio', 'Sem matéria')));
+    const p = q.provas[0];
+    const prova = p ? [p.banca, p.ano, p.cargo, p.orgao].filter(Boolean).join(' · ') : 'Questão própria';
+    trocar(sobre,
+      !ocultar.assunto && h('span.assunto', { 'data-assunto': '' }, q.caminho.length ? h('a', { href: `#/arvore/${q.no}` }, q.caminho.join(' › ')) : 'Sem matéria'),
+      !ocultar.origem && h('span.origem-da-questao', { 'data-origem': '' }, prova));
+    sobre.hidden = !sobre.children.length;
   }
 
   function desenharBotoes() {
-    const marcas = {
-      comentario: !q.tem_comentario,
-      teoria: !q.tem_teoria,
-      favorita: Boolean(q.favorita),
-      anotacao: Boolean(q.anotacao),
-    };
-    const botoes = Object.entries(PAINEIS).map(([nome, p]) => {
-      const sem = (nome === 'comentario' && marcas.comentario) || (nome === 'teoria' && marcas.teoria);
-      const cheio = (nome === 'favorita' && marcas.favorita) || (nome === 'anotacao' && marcas.anotacao);
-      const explicacao = nome === 'teoria' && marcas.teoria
+    const semConteudo = { comentario: !q.tem_comentario, teoria: !q.tem_teoria };
+    const cheios = { favorita: Boolean(q.favorita), anotacao: Boolean(q.anotacao), reporte: Boolean(q.reporte) };
+    const botaoDoPainel = (nome, tipo, antes) => {
+      const p = PAINEIS[nome];
+      const cheio = Boolean(cheios[nome]);
+      const rotulo = nome === 'reporte' && cheio ? 'Reportada' : p.nome;
+      const guardado = { favorita: ', guardada', anotacao: ', preenchida', reporte: ', à espera de correção' }[nome];
+      const explicacao = nome === 'teoria' && semConteudo.teoria
         ? (q.no ? 'O assunto desta questão ainda não tem nota. Escreva na página do assunto.' : 'A questão está sem matéria.')
-        : nome === 'comentario' && marcas.comentario ? 'Ainda sem comentário. Você pode escrever um.' : undefined;
-      return botao([icone(nome, { cheio: cheio && nome === 'favorita' }), p.nome], () => abrirPainel(nome), {
-        tipo: `discreto pequeno ${cheio ? 'cheio' : ''} ${sem ? 'sem-conteudo' : ''}`, tecla: p.tecla, atalho: p.tecla,
+        : nome === 'comentario' && semConteudo.comentario ? 'Ainda sem comentário. Você pode escrever um.' : undefined;
+      return botao([icone(nome, { cheio: cheio && nome === 'favorita' }), rotulo], () => { antes?.(); return abrirPainel(nome); }, {
+        tipo: `${tipo} ${cheio ? 'cheio' : ''} ${semConteudo[nome] ? 'sem-conteudo' : ''}`, atalho: p.tecla,
         'aria-expanded': String(painel === nome), 'aria-controls': 'painel-da-questao', 'data-painel': nome,
-        disabled: nome === 'teoria' && marcas.teoria, title: explicacao ? `${explicacao} (tecla ${p.tecla})` : `${p.nome} (tecla ${p.tecla})`,
-        'aria-describedby': undefined,
-        'aria-label': `${p.nome}${cheio ? (nome === 'favorita' ? ', guardada' : ', preenchida') : ''}${explicacao ? `. ${explicacao}` : ''}`,
+        disabled: nome === 'teoria' && semConteudo.teoria, title: explicacao ? `${explicacao} (tecla ${p.tecla})` : `${rotulo} (tecla ${p.tecla})`,
+        'aria-label': `${rotulo}${cheio ? guardado : ''}${explicacao ? `. ${explicacao}` : ''}`,
       });
-    });
+    };
+    const fechar = () => { mais.open = false; };
+    const item = (nome, texto, acao, resto = {}) => h('li', botao([icone(nome), texto], () => { fechar(); return acao(); }, { tipo: 'discreto', ...resto }));
     const mais = h('details.mais-acoes', h('summary.botao.discreto.pequeno', icone('mais'), 'Mais'),
-      h('ul.menu-suspenso',
-        h('li', botao('Adicionar a um caderno', () => { mais.open = false; adicionarACaderno(); }, { tipo: 'discreto', tecla: 'M' })),
-        caderno && h('li', botao('Remover deste caderno', () => { mais.open = false; removerDoCaderno(); }, { tipo: 'discreto', tecla: 'Shift M' })),
-        q.tipo !== 'discursiva' && h('li', botao(q.espacada ? 'Tirar da revisão espaçada' : 'Pôr na revisão espaçada', async () => {
-          mais.open = false;
+      h('ul.menu-suspenso.para-cima',
+        Object.keys(PAINEIS).filter((nome) => !A_VISTA.includes(nome)).map((nome) => h('li', botaoDoPainel(nome, 'discreto', fechar))),
+        h('li.divisa', { role: 'separator' }),
+        item('cadernos', 'Adicionar a um caderno', adicionarACaderno, { atalho: 'M', title: 'Adicionar a um caderno (tecla M)' }),
+        caderno && item('fechar', 'Remover deste caderno', removerDoCaderno, { atalho: 'Shift+M', title: 'Remover deste caderno (Shift e M)' }),
+        q.tipo !== 'discursiva' && item('revisao', q.espacada ? 'Tirar da revisão espaçada' : 'Pôr na revisão espaçada', async () => {
           const cod = q.codigo;
           if (!await agir(q.espacada ? 'tirar' : 'por', [cod])) return;
           const nova = await api('GET', `/api/resolver/${cod}`, undefined, { quieto: true });
           if (q?.codigo === cod) { q.espacada = nova.espacada; desenharBotoes(); }
-        }, { tipo: 'discreto', 'data-por-na-espacada': '' })),
-        h('li', h('a.botao.discreto', { href: `#/questao/${q.codigo}?voltar=${encodeURIComponent(caderno ? `caderno/${caderno.id}` : `resolver/${q.codigo}`)}` }, 'Editar a questão'))));
+        }, { 'data-por-na-espacada': '' }),
+        h('li', h('a.botao.discreto', { href: `#/questao/${q.codigo}?voltar=${encodeURIComponent(caderno ? `caderno/${caderno.id}` : `resolver/${q.codigo}`)}` }, icone('anotacao'), 'Editar a questão')),
+        h('li.divisa', { role: 'separator' }),
+        item('olho', 'O que aparece na questão', escolherOQueAparece),
+        item('informacoes', 'Teclas de atalho', mostrarAtalhos, { atalho: '?', title: 'Teclas de atalho (tecla ?)' })));
     const antes = botoesDePaineis.querySelector('details.mais-acoes');
     mais.dataset.questao = q.codigo;
     mais.open = Boolean(antes?.open) && antes.dataset.questao === String(q.codigo); // redesenhar não fecha o menu que a pessoa acabou de abrir
-    trocar(botoesDePaineis, botoes, mais);
-  }
-
-  function desenharOrigem() {
-    const p = q.provas[0];
-    const dados = p ? [p.banca, p.ano, p.cargo, p.orgao].filter(Boolean).join(' · ') : 'Questão própria';
-    trocar(origem, ocultavel('origem', 'Origem', h('span', h('a', { href: `#/resolver/${q.codigo}` }, `Código ${q.codigo}`), ` · ${dados}`)));
+    trocar(botoesDePaineis, A_VISTA.map((nome) => botaoDoPainel(nome, 'discreto pequeno')), mais);
   }
 
   // Corpo: texto associado, enunciado, alternativas e resposta
@@ -293,7 +295,7 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
           }));
       }));
     const texto = q.texto && (q.texto.conteudo || q.texto.imagens?.length)
-      ? h('details.texto-associado', { 'data-texto-associado': '' }, h('summary', 'Texto associado', h('kbd', { 'aria-hidden': 'true' }, 'X')),
+      ? h('details.texto-associado', { 'data-texto-associado': '' }, h('summary', { title: 'Abrir ou fechar (tecla X)' }, 'Texto associado'),
         h('div.leitura', formatar(q.texto.conteudo, q.texto.imagens)))
       : null;
     trocar(corpo,
@@ -320,12 +322,11 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
       const acertou = resposta.resultado === 'certa';
       return h('div.resultado-da-resposta', { classe: acertou ? 'certa' : 'errada', role: 'status', tabindex: -1, 'data-resultado': resposta.resultado },
         h('p', icone(acertou ? 'certo' : 'fechar'),
-          acertou ? INCENTIVOS[q.codigo % INCENTIVOS.length] : `Você errou. A resposta certa é ${respostaPorExtenso(q.tipo, q.resposta, q.situacao)}.`),
-        resposta.data && h('p.apoio', `Respondida ${dataHora(resposta.data)}${resposta.tempo ? `, em ${tempoEscrito(resposta.tempo)}` : ''}.`));
+          acertou ? INCENTIVOS[q.codigo % INCENTIVOS.length] : `Você errou. A resposta certa é ${respostaPorExtenso(q.tipo, q.resposta, q.situacao)}.`));
     }
-    return h('div.linha',
-      botao('Responder', () => responder(), { tipo: 'principal', disabled: !escolhida, tecla: 'Enter', 'data-responder': '' }),
-      !escolhida && h('p.apoio', 'Escolha uma alternativa.'));
+    return h('div.linha', botao('Responder', () => responder(), {
+      tipo: 'principal', disabled: !escolhida, atalho: 'Enter', title: escolhida ? 'Responder (tecla Enter)' : 'Escolha uma alternativa', 'data-responder': '',
+    }));
   }
 
   function atualizarBotaoResponder() {
@@ -402,7 +403,8 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
   function receber(r, cod) {
     const item = itens.find((i) => i[Q] === cod);
     if (item) { item[E] = r.resultado; item[M] = null; }
-    if (caderno && r.placar) { Object.assign(placar, r.placar); aoPlacar?.(r.placar); }
+    // Com duas respostas a caminho, a primeira pode voltar por último: responder nunca diminui as resolvidas.
+    if (caderno && r.placar && r.placar.resolvidas >= placar.resolvidas) { Object.assign(placar, r.placar); aoPlacar?.(r.placar); }
     aoResponder?.(r, cod);
     comemorar(r);
     if (q?.codigo !== cod) {
@@ -507,8 +509,8 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
   }
   const ha = (teste) => itens.some((i, n) => n !== pos && teste(i));
 
-  const anterior = () => abrirQuestao((pos - 1 + itens.length) % itens.length);
-  const proxima = () => abrirQuestao((pos + 1) % itens.length);
+  const anterior = () => (vizinhas ? vizinhas.andar(-1) : abrirQuestao((pos - 1 + itens.length) % itens.length));
+  const proxima = () => (vizinhas ? vizinhas.andar(1) : abrirQuestao((pos + 1) % itens.length));
   function proximaNaoResolvida() {
     const alvo = procurar((i) => i[E] === 'nao');
     if (alvo === null) avisar('Não há outra questão sem resolver neste caderno.', { unico: 'navegar' });
@@ -537,43 +539,53 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
   }
   function irPara(valor) {
     const n = Number(valor);
-    if (!Number.isInteger(n) || n < 1 || n > itens.length) {
-      avisar(`Digite um número de 1 a ${numero(itens.length)}.`, { unico: 'navegar' });
+    const ate = vizinhas ? vizinhas.total : itens.length;
+    if (!Number.isInteger(n) || n < 1 || n > ate) {
+      avisar(`Digite um número de 1 a ${numero(ate)}.`, { unico: 'navegar' });
       numeroPedido.setAttribute('aria-invalid', 'true');
       numeroPedido.focus();
       return;
     }
     numeroPedido.removeAttribute('aria-invalid');
     numeroPedido.value = '';
-    abrirQuestao(n - 1);
+    fecharSaltos();
+    if (vizinhas) vizinhas.irPara(n - 1);
+    else abrirQuestao(n - 1);
   }
 
+  // Anterior e Próxima ficam à vista, sempre no mesmo lugar; os outros caminhos abrem em "Ir para".
+  const saltos = navegacao && h('details.mais-acoes.saltos', h('summary.botao', { title: 'Ir para outra questão (tecla G)' }, 'Ir para…'));
+  const fecharSaltos = () => { if (saltos) saltos.open = false; };
+  function abrirSaltos() { saltos.open = true; numeroPedido.focus(); }
+  saltos?.addEventListener('toggle', () => { if (saltos.open) numeroPedido.focus({ preventScroll: true }); });
+
   function desenharNavegacao() {
-    if (!caderno) return;
-    const acoes = [
-      ['Anterior', anterior, '←', true],
-      ['Próxima', proxima, '→', true],
+    if (!navegacao) return;
+    const extras = caderno ? [
       ['Próxima não resolvida', proximaNaoResolvida, 'N', ha((i) => i[E] === 'nao')],
       ['Aleatória não resolvida', aleatoria, 'R', ha((i) => i[E] === 'nao')],
       ['Tópico anterior', () => topico(-1), '[', topicos.length > 1],
       ['Tópico seguinte', () => topico(1), ']', topicos.length > 1],
-      ['Desfazer', desfazer, 'Z', historico.length > 0],
       ['Próxima favorita', () => proximaCom(F, 'favorita'), 'J', ha((i) => i[F])],
       ['Próxima anotada', () => proximaCom(A, 'anotada'), 'K', ha((i) => i[A])],
-    ];
-    // No celular, a navegação fica presa embaixo, ao alcance do polegar: Anterior e Próxima à vista, e o
-    // resto em "Mais" (regras-gerais.md, "Telas").
-    const mais = navegacao.classList.contains('com-mais');
+      ['Voltar à questão de onde saí', desfazer, 'Z', historico.length > 0],
+    ] : [];
+    const passo = (nome, acao, tecla, atalho, conteudo, pode, tipo = '') => botao(conteudo, acao, { tipo, atalho, disabled: !pode, title: `${nome} (tecla ${tecla})` });
+    const temAntes = !vizinhas || vizinhas.posicao > 0;
+    const temDepois = !vizinhas || vizinhas.posicao + 1 < vizinhas.total;
+    const antes = saltos.querySelector('.menu-suspenso');
+    const menu = h('div.menu-suspenso.para-cima',
+      h('form.ir-para', { onsubmit: (e) => { e.preventDefault(); irPara(numeroPedido.value); } },
+        h('label', { for: 'ir-para' }, `Questão de 1 a ${numero(vizinhas ? vizinhas.total : itens.length)}`),
+        h('div.linha', numeroPedido, h('button.botao', { type: 'submit' }, 'Ir'))),
+      extras.length > 0 && h('ul', extras.map(([texto, acao, tecla, pode]) => h('li',
+        botao(texto, () => { fecharSaltos(); return acao(); }, { tipo: 'discreto', atalho: tecla, disabled: !pode, title: `${texto} (tecla ${tecla})` })))));
+    if (antes) antes.replaceWith(menu); else saltos.append(menu);
     // Depois de responder, seguir adiante é o próximo passo: Próxima vira o botão principal.
-    const tipo = (i) => (i > 1 ? 'discreto pequeno' : i === 1 && resposta ? 'principal' : '');
-    const conteudo = (texto, i) => (i === 0 ? [icone('anterior'), texto] : i === 1 ? [texto, icone('proxima')] : texto);
-    trocar(navegacao, h('ul.comandos-da-navegacao', { id: 'comandos-da-navegacao' }, acoes.map(([texto, acao, tecla, pode], i) => h('li', { classe: i > 1 ? 'extra' : '' },
-      botao(conteudo(texto, i), acao, { tipo: tipo(i), tecla, disabled: !pode, title: `${texto} (tecla ${tecla})` })))),
-    botao(mais ? 'Menos' : 'Mais', () => {
-      navegacao.classList.toggle('com-mais');
-      desenharNavegacao();
-      navegacao.querySelector('.mais-da-navegacao')?.focus();
-    }, { tipo: 'pequeno so-estreita mais-da-navegacao', 'aria-expanded': String(mais), 'aria-controls': 'comandos-da-navegacao', 'aria-label': mais ? 'Menos comandos' : 'Mais comandos' }));
+    trocar(navegacao,
+      passo('Anterior', anterior, '←', 'ArrowLeft', [icone('anterior'), 'Anterior'], temAntes),
+      passo('Próxima', proxima, '→', 'ArrowRight', ['Próxima', icone('proxima')], temDepois, resposta ? 'principal' : ''),
+      saltos);
   }
 
   // Painéis: um aberto por vez; o mesmo botão ou tecla abre e fecha
@@ -593,7 +605,7 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
     for (const b of botoesDePaineis.querySelectorAll('[data-painel]')) b.setAttribute('aria-expanded', String(b.dataset.painel === nome));
     const cabeca = h('div.linha.entre', h('h3', PAINEIS[nome].titulo), botao('Fechar', fecharSePuder, { tipo: 'discreto pequeno', 'aria-label': `Fechar ${PAINEIS[nome].titulo.toLowerCase()}` }));
     trocar(areaDoPainel, cabeca, h('p.apoio', 'Carregando…'));
-    const montar = { comentario: painelComentario, teoria: painelTeoria, favorita: painelFavorita, anotacao: painelAnotacao, desempenho: painelDesempenho, informacoes: painelInformacoes }[nome];
+    const montar = { comentario: painelComentario, teoria: painelTeoria, favorita: painelFavorita, anotacao: painelAnotacao, desempenho: painelDesempenho, informacoes: painelInformacoes, reporte: painelReporte }[nome];
     try {
       const conteudo = await montar();
       if (minha !== vezDoPainel) return; // outra questão ou outro painel abriu enquanto este carregava
@@ -711,6 +723,41 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
     });
   }
 
+  // A questão que parece errada: fica na lista das reportadas até ser corrigida. Reportar não muda a questão.
+  async function painelReporte() {
+    const minha = q;
+    const atual = minha.reporte;
+    const { motivos } = await api('GET', '/api/reportes/motivos');
+    const marcados = Object.entries(motivos).map(([valor, nome]) => opcao('checkbox', nome, { value: valor, checked: Boolean(atual?.motivos.includes(valor)), onchange: () => conferir() }));
+    marcados[0].querySelector('input').dataset.foco = '';
+    const texto = h('textarea', { rows: 3, value: atual?.texto ?? '', maxlength: 5000, oninput: () => conferir() });
+    texto.defaultValue = texto.value;
+    const escolhidos = () => marcados.map((m) => m.querySelector('input')).filter((c) => c.checked).map((c) => c.value);
+    const enviar = botao(atual ? 'Salvar o reporte' : 'Reportar', async () => {
+      const r = await tentar(() => api('PUT', `/api/resolver/${minha.codigo}/reporte`, { motivos: escolhidos(), texto: texto.value }));
+      if (!r) return;
+      depois(r, atual ? 'Reporte salvo.' : 'Questão reportada. Ela está em Questões reportadas, à espera de correção.');
+    }, { tipo: 'principal pequeno' });
+    const conferir = () => { enviar.disabled = !escolhidos().length && !texto.value.trim(); };
+    const depois = (reporte, aviso) => {
+      minha.reporte = reporte;
+      atualizarContas();
+      avisar(aviso, { unico: 'reporte' });
+      if (q !== minha) return;
+      desenharBotoes();
+      fecharPainel();
+    };
+    conferir();
+    return h('div.pilha.junta', { 'data-reporte': '' },
+      h('fieldset.pilha.junta', h('legend.rotulo', 'O que parece errado?'), marcados),
+      campo('O que você viu (opcional)', texto),
+      h('div.linha', enviar, botao('Cancelar', fecharPainel, { tipo: 'pequeno' }),
+        atual && botao('Retirar o reporte', async () => {
+          if (await tentar(async () => { await api('DELETE', `/api/resolver/${minha.codigo}/reporte`); return true; })) depois(null, 'Reporte retirado.');
+        }, { tipo: 'pequeno' })),
+      h('p.apoio', atual && `Reportada ${dataHora(atual.criado_em)}. `, 'A questão não muda agora. Veja todas em ', h('a', { href: '#/reportadas' }, 'Questões reportadas'), '.'));
+  }
+
   async function painelAnotacao() {
     const minha = q;
     const item = itens[pos];
@@ -774,7 +821,7 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
 
   async function painelInformacoes() {
     if (!q.provas.length) return h('p', `Questão própria, digitada por você. Código ${q.codigo}.`);
-    return h('div.pilha', q.provas.map((p) => h('dl.informacoes',
+    return h('div.pilha', h('p', 'Código ', h('a', { href: `#/resolver/${q.codigo}` }, String(q.codigo)), ` · ${q.caminho.join(' › ') || 'Sem matéria'}`), q.provas.map((p) => h('dl.informacoes',
       [['Órgão', p.orgao], ['Cargo', p.cargo], ['Prova', h('a', { href: `#/provas/${p.prova}` }, p.nome)], ['Número na prova', p.numero],
         ['Ano', p.ano], ['Banca', p.banca], p.parte && ['Parte', p.parte]].filter(Boolean)
         .map(([r, v]) => h('div', h('dt.apoio', r), h('dd', v))))));
@@ -827,10 +874,15 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
     { tecla: 'x', nome: 'Abrir ou fechar o texto associado', acao: () => { const t = corpo.querySelector('[data-texto-associado]'); if (t) t.open = !t.open; } },
     { tecla: 'escape', acao: fecharSePuder, quando: () => Boolean(painel) },
   ];
-  if (caderno) {
+  if (navegacao) {
     atalhos.push(
       { tecla: 'arrowleft', nome: 'Questão anterior', mostrar: '←', acao: anterior },
       { tecla: 'arrowright', nome: 'Próxima questão', mostrar: '→', acao: proxima },
+      { tecla: 'g', nome: 'Ir para um número', acao: abrirSaltos },
+    );
+  }
+  if (caderno) {
+    atalhos.push(
       { tecla: 'n', nome: 'Próxima não resolvida', acao: proximaNaoResolvida },
       { tecla: 'r', nome: 'Aleatória não resolvida', acao: aleatoria },
       { tecla: '[', nome: 'Tópico anterior', acao: () => topico(-1) },
@@ -838,7 +890,6 @@ export function montarResolucao({ raiz, caderno = null, codigo = null, inicio = 
       { tecla: 'z', nome: 'Desfazer: voltar à questão de onde saiu', acao: desfazer },
       { tecla: 'j', nome: 'Próxima favorita', acao: () => proximaCom(F, 'favorita') },
       { tecla: 'k', nome: 'Próxima anotada', acao: () => proximaCom(A, 'anotada') },
-      { tecla: 'g', nome: 'Ir para um número', acao: () => numeroPedido.focus() },
     );
   }
 

@@ -20,7 +20,7 @@ import webbrowser
 from pathlib import Path
 
 from programa import produto
-from programa.regras import arquivos, banco, cadernos, favoritas, provas
+from programa.regras import arquivos, arvore, banco, cadernos, estatisticas, favoritas, filtro, provas, raio_x
 from programa.regras.tempo import carimbo
 from programa.servidor.aplicacao import Programa, Servidor
 from programa.servidor.copias import Agendador
@@ -75,6 +75,47 @@ def por_na_memoria(arquivo):
         return True
     except (OSError, ValueError):
         return False  # é só para ganhar tempo
+
+
+def adiantar(arquivo):
+    """Lê o banco para a memória e deixa pronta a primeira conta do Raio-X, que passa por centenas de milhares
+    de questões. Só com banco grande; se falhar, a tela faz a conta quando for aberta."""
+    por_na_memoria(arquivo)
+    try:
+        con = banco.conectar(arquivo)
+        try:
+            raio_x.adiantar(con)
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001 (só adianta: nada depende disto)
+        pass
+
+
+A_CADA = 300  # segundos
+
+
+def tocar(con):
+    """As contas com que as telas abrem. Só lê."""
+    raio_x.adiantar(con)
+    for onde in ("oculta = 0", "oculta = 0 AND no IS NULL", "oculta = 0 AND no IN (SELECT id FROM no WHERE pai IS NULL)"):
+        con.execute(f"SELECT count(*) FROM questao WHERE {onde}").fetchone()
+    arvore.ler(con)
+    provas.listar(con, "", 0)
+    filtro.previa(con, {"formato": "objetivas"}, 0)
+    estatisticas.valores(con)
+    raio_x.valores(con)
+
+
+def manter_a_mao(programa):
+    """O sistema tira da memória o que ninguém lê há tempo, por exemplo depois de uma cópia de segurança grande.
+    Num HD, a tela seguinte esperaria mais de 30 segundos só para contar as questões. Refazer essas contas de vez
+    em quando mantém na memória as partes que elas usam; com elas lá, a volta inteira leva menos de um segundo."""
+    while not programa.desligamento.wait(A_CADA):
+        try:
+            with programa.conexao() as con:
+                tocar(con)
+        except Exception:  # noqa: BLE001 (é só para ganhar tempo: uma restauração em andamento, por exemplo)
+            pass
 
 
 def mostrar_erro(texto):
@@ -134,7 +175,7 @@ def abrir(opcoes):
         return
 
     trava.truncate(0)
-    threading.Thread(target=por_na_memoria, args=(pasta / banco.NOME_DO_BANCO,), daemon=True).start()
+    threading.Thread(target=adiantar, args=(pasta / banco.NOME_DO_BANCO,), daemon=True).start()
     programa = Programa(pasta, de_teste=bool(opcoes.dados), no_conteiner=opcoes.no_conteiner, rede_do_docker=opcoes.rede_do_docker)
     arrumar_casa(programa)
     # Os dados de teste usam uma porta livre: podem ficar abertos junto com os de verdade.
@@ -148,6 +189,7 @@ def abrir(opcoes):
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     programa.abrir_rede_se_ligada()
     Agendador(programa).start()
+    threading.Thread(target=manter_a_mao, args=(programa,), daemon=True).start()
     trava.write(servidor.endereco)
     trava.flush()
 

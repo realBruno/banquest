@@ -1,7 +1,7 @@
-// Painel inicial (paginas/painel.md, com D32 e D33): cadernos recentes ou atalhos, sequência de estudo,
-// resumo do dia, desempenho dos últimos 7 dias, acesso rápido, avisos e, no começo, os três passos.
+// Painel inicial: acesso rápido, desempenho dos últimos 7 dias, sequência de estudo com o resumo do dia e
+// avisos. Os cadernos e os primeiros passos saíram a pedido do usuário (DUVIDAS #58).
 
-import { api, botao, campo, contar, dataHora, h, mostrarErro, numero, questoes, selecao, tentar, trocar, listaNoCelular } from '../base.js';
+import { api, botao, campo, contar, h, mostrarErro, numero, questoes, selecao, tentar, trocar, listaNoCelular } from '../base.js';
 import { icone } from '../icones.js';
 import { avisoDaCopia } from '../pecas/aviso-copia.js';
 import { diaLongo, esconderDica, linhaDoTempo, porcento } from '../pecas/graficos.js';
@@ -13,31 +13,12 @@ const deIso = (t) => { const [a, m, d] = t.split('-').map(Number); return new Da
 const somarDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const porExtenso = (t) => { const d = deIso(t); return `${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`; };
 
-let listaDeCadernos = 'recentes';
 let modoDoCalendario = 'mes';
 
 export async function abrir(raiz) {
-  const [estado, cadernos] = await Promise.all([api('GET', '/api/estado'), api('GET', '/api/cadernos')]);
+  const estado = await api('GET', '/api/estado');
   const t = estado.totais;
   const recolhidos = new Set(estado.preferencias['painel.recolhidos']);
-  const comecando = t.questoes === 0 || t.cadernos === 0;
-
-  const passo = (feito, titulo, texto, ligacao) => h('li', h('div.linha.entre',
-    h('div.pilha.junta',
-      h('h3.situacao', { classe: feito ? 'pronta' : '' }, h('span.bolha', { classe: feito ? 'cheia' : '', 'aria-hidden': 'true' }),
-        titulo, feito && h('span.so-leitor', '(feito)')),
-      h('p.apoio', texto)),
-    ligacao));
-  const passos = comecando && h('section.folha.pilha.largura-leitura', { 'aria-labelledby': 'titulo-passos', 'data-passos': '' },
-    h('h2', { id: 'titulo-passos' }, 'Primeiros passos'),
-    h('ol.lista',
-      passo(t.questoes > 0, 'Importar uma prova', 'De um PDF, de uma planilha ou digitando uma questão por vez.',
-        h('a.botao', { classe: t.questoes ? '' : 'principal', href: '#/importar' }, 'Importar')),
-      passo(t.questoes > 0 && !t.sem_materia, 'Classificar por matéria e assunto', 'Monte a sua árvore a partir do edital e diga a que assunto cada questão pertence.',
-        h('div.linha', h('a.botao', { href: '#/arvore' }, 'Abrir a árvore'),
-          h('a.botao', { classe: t.sem_materia ? 'principal' : '', href: '#/classificar' }, 'Classificar'))),
-      passo(t.cadernos > 0, 'Criar o primeiro caderno', 'Escolha as questões no filtro e resolva, com placar, tempo e estatísticas.',
-        h('a.botao', { classe: t.questoes && !t.cadernos ? 'principal' : '', href: '#/filtro' }, 'Abrir o filtro'))));
 
   async function guardarRecolhidos() {
     await tentar(() => api('PUT', '/api/preferencias', { 'painel.recolhidos': [...recolhidos] }));
@@ -64,35 +45,6 @@ export async function abrir(raiz) {
     desenhar();
     return secao;
   }
-
-  // Cadernos: recentes ou atalhos (D32)
-
-  const listaDosCadernos = h('div');
-  const escolhaDaLista = h('div.linha.alternar-lista', { role: 'group', 'aria-label': 'Quais cadernos' });
-  function desenharCadernos() {
-    trocar(escolhaDaLista, [['recentes', 'Abertos por último'], ['atalhos', 'Atalhos']].map(([v, texto]) => botao(texto, () => { listaDeCadernos = v; desenharCadernos(); },
-      { tipo: 'pequeno', 'aria-pressed': String(listaDeCadernos === v) })));
-    const lista = cadernos[listaDeCadernos];
-    const item = (c) => h('li.linha.entre', { 'data-caderno': c.nome },
-      h('a.cartao-de-caderno', { href: `#/caderno/${c.id}` }, icone('cadernos'), h('span.nome-e-dados', h('strong', c.nome),
-        h('span.apoio', [questoes(c.questoes), listaDeCadernos === 'recentes' && c.aberto_em && `aberto ${dataHora(c.aberto_em)}`].filter(Boolean).join(' · ')))),
-      c.pasta_nome && h('a.pasta-do-caderno', { href: `#/cadernos/${c.pasta}`, 'aria-label': `Abrir a pasta ${c.pasta_nome}`, title: `Pasta: ${c.pasta_nome}` }, icone('pasta'), h('span', c.pasta_nome)),
-      listaDeCadernos === 'atalhos' && botao('Remover atalho', async () => {
-        if (!await tentar(() => api('POST', `/api/cadernos/${c.id}/atalho`, { ligado: false }))) return;
-        cadernos.atalhos = cadernos.atalhos.filter((x) => x.id !== c.id);
-        desenharCadernos();
-      }, { tipo: 'pequeno discreto', 'aria-label': `Remover o atalho de ${c.nome}` }));
-    trocar(listaDosCadernos, lista.length
-      ? h('ul.lista-do-painel', { [`data-${listaDeCadernos}`]: '' }, lista.map(item))
-      : h('p.apoio', { 'data-incentivo': '' }, listaDeCadernos === 'atalhos'
-        ? 'Nenhum atalho ainda. Num caderno, use “Criar atalho no início” para ele aparecer aqui. Ou crie um caderno novo pelo filtro.'
-        : 'Nenhum caderno aberto ainda. Crie o primeiro pelo filtro de questões.'));
-  }
-  desenharCadernos();
-  const blocoDeCadernos = h('section.folha.pilha.bloco-do-painel', { 'aria-labelledby': 'titulo-cadernos', 'data-bloco': 'cadernos' },
-    h('div.linha.entre', h('h2', { id: 'titulo-cadernos' }, 'Cadernos'), escolhaDaLista),
-    listaDosCadernos,
-    h('div.linha', h('a.botao.principal', { href: '#/filtro' }, icone('novo'), 'Criar caderno'), h('a.botao', { href: '#/cadernos' }, 'Todos os cadernos')));
 
   // Sequência de estudo
 
@@ -214,14 +166,14 @@ export async function abrir(raiz) {
     h('div.cabeca', h('div', h('h1', t.questoes ? `${questoes(t.questoes)} para estudar` : 'Comece trazendo uma prova'),
       h('p', t.questoes
         ? [`Em ${numero(t.provas)} ${t.provas === 1 ? 'prova' : 'provas'}. `, t.sem_materia ? h('a', { href: '#/classificar' }, `${questoes(t.sem_materia)} sem matéria.`) : 'Todas com matéria.']
-        : 'O programa começa vazio. As questões vêm das provas que você importar ou digitar.'))),
-    h('div.largura-leitura', { id: 'aviso-copia' }),
-    estado.avisos.map((a) => h('div.faixa.largura-leitura', h('p', a))),
-    passos,
+        : 'O programa começa vazio. As questões vêm das provas que você importar ou digitar.')),
+      !t.questoes && h('a.botao.principal', { href: '#/importar' }, 'Importar uma prova')),
+    h('div', { id: 'aviso-copia' }),
+    estado.avisos.map((a) => h('div.faixa', h('p', a))),
     acesso,
     h('div.grade-do-painel',
-      h('div.coluna-do-painel', blocoDeCadernos, bloco('desempenho', 'Últimos 7 dias', seteDias)),
-      h('div.coluna-do-painel', bloco('sequencia', 'Sequência de estudo', async () => { await desenharCalendario(); return [calendario, escolherDia, resumoDoDia]; }))));
+      bloco('desempenho', 'Últimos 7 dias', seteDias),
+      bloco('sequencia', 'Sequência de estudo', async () => { await desenharCalendario(); return [calendario, escolherDia, resumoDoDia]; })));
   await avisoDaCopia(raiz.querySelector('#aviso-copia'));
   return { sair: esconderDica };
 }

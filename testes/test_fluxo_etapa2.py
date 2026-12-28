@@ -54,14 +54,15 @@ def test_resolver_estudar_os_erros_e_organizar(chrome, no_ar, tema):
         expect(tela.locator("[data-pendentes]")).to_contain_text("1 questão marcada e não enviada.")
         t.tecla("n")
         expect(tela.locator(".posicao")).to_have_text("Questão 5 de 10")
-        expect(placar).to_have_text("3 resolvidas · 2 acertos · 1 erro · 66,67% de acerto")
+        expect(placar).to_have_attribute("title", "3 resolvidas · 2 acertos · 1 erro · 66,67% de acerto")
         # Os painéis abrem e fecham pela tecla.
         t.tecla("i")
         expect(tela.locator("#painel-da-questao")).to_contain_text("Banca")
         t.foto("painel-informacoes")
         t.tecla("i")
         # A anulada avisa e não aceita resposta.
-        t.ir_ate("Número da questão")
+        t.tecla("g")  # abre "Ir para…", com o cursor no número
+        expect(tela.get_by_label("Número da questão")).to_be_focused()
         t.escrever("10")
         t.tecla("Enter")
         expect(tela.locator("[data-anulada]")).to_be_visible()
@@ -95,13 +96,12 @@ def test_resolver_estudar_os_erros_e_organizar(chrome, no_ar, tema):
         expect(tela.locator(".gabarito-do-caderno tbody tr").nth(3)).to_contain_text("Acerto")
         expect(tela.locator(".gabarito-do-caderno tbody tr").nth(1)).to_contain_text("Erro")
 
-        # Configurações: atalho no início e mudar de pasta.
+        # Configurações: o atalho aparece no alto da página Cadernos.
         t.acionar("Configurações", voltar=True)
-        t.acionar("Criar atalho no início")
+        t.acionar("Criar atalho")
         t.esperar("Atalho criado.")
         t.acionar("Início")
         t.titulo("10 questões para estudar")
-        expect(tela.locator("[data-recentes]")).to_contain_text("Erros de Prova inventada de bandeiras")
-        t.acionar("Atalhos")  # painel.md: recentes ou atalhos, trocados no lugar
-        expect(tela.locator("[data-atalhos]")).to_contain_text("Prova inventada de bandeiras")
         t.foto("inicio")
+        t.acionar("Cadernos")
+        expect(tela.locator("[data-atalhos]")).to_contain_text("Prova inventada de bandeiras")

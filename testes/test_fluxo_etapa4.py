@@ -75,8 +75,8 @@ def test_filtro_busca_e_prova_so_com_o_teclado(chrome, no_ar, tema):
         t.foto("filtro-montado")
 
         # Prévia: anda e responde, com o foco dentro dela.
-        t.acionar("Próxima questão da prévia")
-        expect(tela.locator(".barra-da-previa .posicao")).to_have_text("Questão 2 de 12")
+        t.acionar("Próxima")
+        expect(tela.locator(".previa-do-filtro .posicao")).to_have_text("Questão 2 de 12")
         expect(tela.locator(".previa-do-filtro .alternativa-resolver")).to_have_count(5)
         t.tecla("a")  # o foco está no botão da prévia: a letra marca a alternativa
         t.acionar("Responder")
@@ -108,5 +108,5 @@ def test_filtro_busca_e_prova_so_com_o_teclado(chrome, no_ar, tema):
         t.escrever(f"#{codigos[3]}")
         t.tecla("Enter")
         expect(tela.locator(".total-do-filtro")).to_have_text("1 questão encontrada")
-        expect(tela.locator(".previa-do-filtro")).to_contain_text(f"Código {codigos[3]}")
+        expect(tela.locator(".previa-do-filtro article")).to_have_attribute("data-codigo", str(codigos[3]))
         t.foto("busca-por-codigo")

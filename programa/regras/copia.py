@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import sqlite3
+import time
 import uuid
 import zipfile
 import zlib
@@ -36,6 +37,7 @@ NOME_DE_COPIA = re.compile(r"^copia-de-estudo-\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\.zi
 PALAVRA_RESTAURAR = "RESTAURAR"
 DIAS_PARA_AVISAR = 7
 ESPERA_DEPOIS_DE_FALHA = timedelta(hours=1)
+PARADO_HA = 3600  # segundos sem mexer num arquivo parcial para ele ser resto, e não cópia em andamento
 BLOCO = 1 << 20
 
 TOTAIS = {
@@ -51,6 +53,7 @@ TOTAIS = {
     "cadernos": "SELECT count(*) FROM {}caderno WHERE excluido_em IS NULL",
     "pastas": "SELECT count(*) FROM {}pasta",
     "favoritas": "SELECT count(*) FROM {}favorita",
+    "reportes": "SELECT count(*) FROM {}reporte",
     "grupos": "SELECT count(*) FROM {}grupo WHERE excluido_em IS NULL",
 }
 
@@ -64,6 +67,7 @@ _IDENTIDADE = {
     "comentarios": ("comentario", "questao, texto"),
     "cadernos": ("caderno", "id, criado_em"),
     "favoritas": ("favorita", "questao"),
+    "reportes": ("reporte", "id, criado_em"),
 }
 
 _DANOS = (zipfile.BadZipFile, zlib.error, EOFError, KeyError, ValueError, TypeError, NotImplementedError, RuntimeError)
@@ -94,8 +98,7 @@ def totais(con, de=""):
 
 def vazio(con):
     """Sem nada que valha uma cópia. PROVISORIO: ver DUVIDAS #13."""
-    t = totais(con)
-    return not any(t[c] for c in ("provas", "na_lixeira", "questoes", "nos", "rascunhos"))
+    return not any(con.execute(f"SELECT EXISTS (SELECT 1 FROM {t})").fetchone()[0] for t in ("prova", "questao", "no", "importacao"))
 
 
 # Erros do disco, em português
@@ -243,9 +246,12 @@ def _nome_livre(destino, nome):
 
 
 def _limpar_parciais(destino):
-    """Restos de cópias interrompidas, por exemplo por falta de luz."""
+    """Restos de cópias interrompidas, por exemplo por falta de luz.
+
+    Um arquivo mexido há pouco pode ser a cópia que outro programa está gravando na mesma pasta: esse fica.
+    """
     for resto in destino.glob("*.zip.parcial"):
-        if resto.name.startswith((TIPO, "antes-de-restaurar")):
+        if resto.name.startswith((TIPO, "antes-de-restaurar")) and time.time() - resto.stat().st_mtime > PARADO_HA:
             resto.unlink(missing_ok=True)
 
 
@@ -793,6 +799,7 @@ def frase_das_perdas(perdidos):
         "nos": ("matéria ou assunto", "matérias e assuntos"),
         "cadernos": ("caderno", "cadernos"),
         "favoritas": ("favorita", "favoritas"),
+        "reportes": ("reporte", "reportes"),
     }
     partes = [numero(perdidos[c], *nomes[c]) for c in nomes if perdidos[c]]
     if not partes:

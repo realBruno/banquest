@@ -59,28 +59,28 @@ export async function abrir(raiz, endereco) {
 
   trocar(raiz,
     h('div.cabeca', h('div', h('h1', 'Preferências'), h('p', 'Cada escolha é guardada na hora.'))),
-    h('section.folha.pilha.largura-leitura', { 'aria-labelledby': 'titulo-estudo' }, h('h2', { id: 'titulo-estudo' }, 'Estudo'),
+    h('section.folha.pilha', { 'aria-labelledby': 'titulo-estudo' }, h('h2', { id: 'titulo-estudo' }, 'Estudo'),
       guardarMeta,
       simOuNao('Acertos e erros no caderno', 'ocultar.placar', 'Mostra o placar enquanto você resolve. Com “Não”, o placar fica escondido até você pedir.', { invertido: true }),
       simOuNao('Animação da sequência', 'sequencia.animacao', 'Comemora quando você cumpre a meta do dia.'),
       grupo('Pontuação das estatísticas', 'estatisticas.pontuacao', [['normal', 'Normal'], ['liquida', 'Líquida (cada erro anula um acerto)']]),
       grupo('Respostas que contam nas estatísticas', 'estatisticas.contagem', [['todas', 'Todas as respostas'], ['ultima', 'Só a última de cada questão']])),
-    h('section.folha.pilha.largura-leitura', h('h2', 'Aparência'),
+    h('section.folha.pilha', h('h2', 'Aparência'),
       grupo('Tema', 'tema', [['sistema', 'Igual ao do sistema'], ['claro', 'Claro'], ['escuro', 'Escuro']]),
       grupo('Tamanho da letra nas telas de leitura', 'letra', [[90, 'Pequena'], [100, 'Normal'], [115, 'Média'], [130, 'Grande'], [150, 'Muito grande']]),
       grupo('Espaçamento nas telas de leitura', 'espacamento', [['compacto', 'Compacto'], ['normal', 'Normal'], ['amplo', 'Amplo']]),
       h('div.pilha.junta', h('p.rotulo', 'Como fica'), h('div.leitura.folha', { id: 'amostra' },
         formatar('Um reservatório com capacidade de 600 litros recebe água de duas torneiras.\nConsiderando que a primeira despeja **12 litros por minuto** e a segunda, 8, assinale a alternativa que indica o tempo necessário para enchê-lo.')))),
     celular.secao,
-    h('section.folha.pilha.junta.largura-leitura', h('h2', 'Cópia de segurança'),
+    h('section.folha.pilha.junta', h('h2', 'Cópia de segurança'),
       h('p.apoio', estado.no_celular
         ? 'A única proteção contra um defeito no computador. Pelo celular, dá para ver como ela está; para mudar, use o computador.'
         : 'A única proteção contra um defeito no computador. Também é por aqui que se restaura uma cópia e se exporta para planilha.'),
       h('div.linha', h('a.botao', { href: '#/preferencias/copia' }, estado.no_celular ? 'Ver a cópia de segurança' : 'Abrir a cópia de segurança'))),
-    h('section.folha.pilha.junta.largura-leitura', h('h2', 'Onde ficam seus dados'),
+    h('section.folha.pilha.junta', h('h2', 'Onde ficam seus dados'),
       h('p', { id: 'pasta-dos-dados' }, estado.pasta),
       h('p.apoio', 'Tudo fica nesta pasta, neste computador. Nada é enviado para a internet.')),
-    estado.pode_desligar && h('section.folha.pilha.junta.largura-leitura', { 'data-desligar': '' }, h('h2', 'Desligar o programa'),
+    estado.pode_desligar && h('section.folha.pilha.junta', { 'data-desligar': '' }, h('h2', 'Desligar o programa'),
       h('p.apoio', `Fechar a aba do navegador não desliga o programa: ele continua em ${location.origin}, pronto para abrir de novo.`),
       h('div.linha', botao('Desligar o programa', desligar, { tipo: 'perigo' }))));
   return { sair: celular.sair };

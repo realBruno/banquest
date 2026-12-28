@@ -26,7 +26,7 @@ _ULTIMAS = """SELECT questao, resultado FROM (
                        row_number() OVER (PARTITION BY questao ORDER BY data DESC, id DESC) AS n
                 FROM resposta WHERE resultado IN ('certa', 'errada'))
               WHERE n = 1"""
-PENDENTES = f"""SELECT u.questao FROM ({_ULTIMAS}) u JOIN questao q ON q.codigo = u.questao
+PENDENTES = f"""SELECT u.questao FROM ({_ULTIMAS}) u CROSS JOIN questao q ON q.codigo = u.questao
                 WHERE u.resultado = 'errada' AND q.situacao <> 'anulada' AND q.tipo <> 'discursiva' AND q.oculta = 0"""
 
 
@@ -37,12 +37,12 @@ def pendentes(con):
 def _favoritas(con):
     """Questão -> grupo (0 é "sem grupo")."""
     return {r[0]: r[1] or SEM_GRUPO for r in con.execute(
-        "SELECT f.questao, f.grupo FROM favorita f JOIN questao q ON q.codigo = f.questao WHERE q.oculta = 0")}
+        "SELECT f.questao, f.grupo FROM favorita f CROSS JOIN questao q ON q.codigo = f.questao WHERE q.oculta = 0")}
 
 
 def _anotadas(con):
     return {r[0] for r in con.execute(
-        "SELECT a.questao FROM anotacao a JOIN questao q ON q.codigo = a.questao WHERE q.oculta = 0")}
+        "SELECT a.questao FROM anotacao a CROSS JOIN questao q ON q.codigo = a.questao WHERE q.oculta = 0")}
 
 
 def contar(con):
@@ -187,9 +187,15 @@ def _em_algum(con):
     return pendentes(con) | set(_favoritas(con)) | _anotadas(con) | set(espacada.situacoes(con))
 
 
-def provas_dos_recortes(con):
-    """As provas das questões que estão em algum recorte, para o filtro de prova."""
+def filtros_dos_recortes(con):
+    """As provas e as matérias para os filtros da revisão."""
     codigos = _em_algum(con)
+    return {"provas": provas_dos_recortes(con, codigos), "materias": materias_dos_recortes(con, codigos)}
+
+
+def provas_dos_recortes(con, codigos=None):
+    """As provas das questões que estão em algum recorte, para o filtro de prova."""
+    codigos = _em_algum(con) if codigos is None else codigos
     provas = {}
     for lote in em_lotes(sorted(codigos)):
         for r in con.execute(
@@ -199,9 +205,9 @@ def provas_dos_recortes(con):
     return [{"valor": i, "rotulo": n} for i, n in sorted(provas.items(), key=lambda x: x[1])]
 
 
-def materias_dos_recortes(con):
+def materias_dos_recortes(con, codigos=None):
     """As matérias e os assuntos das questões que estão em algum recorte, para o filtro de matéria."""
-    codigos = _em_algum(con)
+    codigos = _em_algum(con) if codigos is None else codigos
     arvore = _Arvore(con)
     nos, sem = set(), False
     for lote in em_lotes(sorted(codigos)):

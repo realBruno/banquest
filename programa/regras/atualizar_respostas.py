@@ -29,7 +29,7 @@ def _a_resposta(dela, externa):
     return (todas.pop(), True) if len(todas) == 1 else (None, False)
 
 
-_SEU = ("resposta", "anotacao", "favorita", "caderno_item", "simulado_questao", "tentativa_marca", "cartao")
+_SEU = ("resposta", "anotacao", "favorita", "caderno_item", "simulado_questao", "tentativa_marca", "cartao", "reporte")
 
 
 def _tem_coisa_sua(con, prova):

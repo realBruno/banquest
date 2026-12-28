@@ -11,7 +11,7 @@ export async function abrir(raiz, endereco) {
   const limpar = botao('Limpar busca', () => { entrada.value = ''; atualizarBotoes(); entrada.focus(); }, { tipo: 'discreto' });
   const gerar = botao('Gerar caderno', () => gerarCaderno());
   const total = h('p.total-do-filtro', { role: 'status', 'aria-live': 'polite' });
-  const lugar = h('div');
+  const lugar = h('div.lugar-da-previa');
   let buscado = null; // o texto da última busca feita
   let achadas = 0;
 
@@ -20,6 +20,7 @@ export async function abrir(raiz, endereco) {
     pedir: (p) => api('POST', '/api/busca', { texto: buscado, ...p }, { quieto: true }),
     aoContar: (r) => escrever(r),
     aoTrocar: () => usarAtalhos(previa.atalhos()),
+    lembrarEm: () => `busca:${buscado}`,
   });
 
   function atualizarBotoes() {
@@ -37,7 +38,7 @@ export async function abrir(raiz, endereco) {
       return;
     }
     total.textContent = r.total === 1 ? '1 questão encontrada' : `${numero(r.total)} questões encontradas`;
-    if (!lugar.contains(previa.raiz)) trocar(lugar, h('div.folha.folha-de-baixo', previa.raiz));
+    if (!lugar.contains(previa.raiz)) trocar(lugar, previa.raiz);
   }
 
   async function fazerBusca() {
@@ -47,7 +48,7 @@ export async function abrir(raiz, endereco) {
     history.replaceState(null, '', `#/busca?texto=${encodeURIComponent(texto)}`);
     total.textContent = 'Buscando…';
     try {
-      await previa.abrir(0);
+      await previa.retomar();
     } catch (erro) {
       buscado = null;
       total.textContent = '';

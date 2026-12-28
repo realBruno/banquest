@@ -55,7 +55,7 @@ def test_estudar_com_as_notas(tela, no_ar):
     for vez in range(2):
         artigo = tela.locator("article")
         expect(artigo.locator("[data-responder]")).to_be_visible()
-        codigo = int(re.search(r"Código (\d+)", artigo.inner_text()).group(1))
+        codigo = int(artigo.get_attribute("data-codigo"))
         vistas.append(codigo)
         expect(tela.locator("[data-notas]")).to_be_hidden()
         if vez == 0:  # acerta e diz que foi fácil, com o ponteiro
@@ -71,7 +71,7 @@ def test_estudar_com_as_notas(tela, no_ar):
             expect(tela.locator("[data-notas]")).to_contain_text(re.compile(r"Volta em \d+ min"))
             expect(tela.locator("[data-notas] [data-nota]")).to_have_count(1)
             tela.keyboard.press("Enter")
-        expect(artigo).not_to_contain_text(f"Código {codigo} ")
+        expect(artigo).not_to_have_attribute("data-codigo", str(codigo))
     with no_ar.banco() as con:
         assert [r[0] for r in con.execute("SELECT nota FROM cartao_resposta ORDER BY resposta DESC LIMIT 2")] == [1, 4]
         assert set(vistas) <= set(codigos)
@@ -87,7 +87,7 @@ def test_teclas_das_notas_e_o_fim_do_dia(tela, no_ar):
     for tecla in ("2", "Enter"):
         artigo = tela.locator("article")
         expect(artigo.locator("[data-responder]")).to_be_visible()
-        codigo = int(re.search(r"Código (\d+)", artigo.inner_text()).group(1))
+        codigo = int(artigo.get_attribute("data-codigo"))
         tela.keyboard.press(gabarito[codigo])
         tela.keyboard.press("Enter")
         expect(tela.locator("[data-notas] [data-nota]")).to_have_count(4)
@@ -179,7 +179,7 @@ def test_no_celular_abre_direto_no_estudo_quando_ha_para_hoje(chrome, no_ar):
         expect(tela).to_have_url(re.compile(r"#/revisao/estudar$"))
         artigo = tela.locator("article")
         expect(artigo.locator("[data-responder]")).to_be_visible()
-        codigo = int(re.search(r"Código (\d+)", artigo.inner_text()).group(1))
+        codigo = int(artigo.get_attribute("data-codigo"))
         artigo.locator(f'[data-letra="{gabarito[codigo]}"] label').click()
         artigo.locator("[data-responder]").click()
         # As quatro notas cabem na largura do celular e ficam à vista, sem rolar.

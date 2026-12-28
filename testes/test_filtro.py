@@ -146,28 +146,6 @@ def test_quantidades_por_materia_e_geracao_com_elas(con):
     assert len(escolhidas) == 5
 
 
-def test_dificuldade_media_so_das_que_tem_faixa(con):
-    """D6."""
-    lista = questoes(1, 4)
-    for q, d in zip(lista, (2, 4, None, None)):
-        q["dificuldade"] = d
-    fabrica.prova(con, lista=lista)
-    assert filtro.dificuldade(con, {"anos": [2025]}) == {"com_faixa": 2, "sem_faixa": 2, "media": 3.0, "faixa": "Média"}
-
-
-def test_faixas_contam_cada_dificuldade_sem_o_filtro_de_dificuldade(con):
-    """D6: as provas oficiais não trazem faixa; a tela mostra quantas há em cada uma e desliga as vazias."""
-    lista = questoes(1, 5)
-    for q, d in zip(lista, (2, 2, 4, None, None)):
-        q["dificuldade"] = d
-    fabrica.prova(con, lista=lista)
-    fabrica.prova(con, lista=questoes(6, 3), ano=2024)
-    assert filtro.faixas(con, {"anos": [2025]}) == {"1": 0, "2": 2, "3": 0, "4": 1, "5": 0, "0": 2}
-    # O filtro de dificuldade já escolhido não muda as contas das faixas.
-    assert filtro.faixas(con, {"anos": [2025], "dificuldades": [4]}) == filtro.faixas(con, {"anos": [2025]})
-    assert filtro.faixas(con, {"anos": [2024]}) == {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "0": 3}
-
-
 @pytest.mark.criterio("decisoes.md", 4)
 def test_gabarito_certo_e_errado_juntos_somam(con):
     lista = [fabrica.questao(n, tipo="certo_errado", alternativas=[], resposta="C") for n in range(1, 11)]
@@ -346,3 +324,26 @@ def test_editar_os_filtros_do_caderno_mantem_as_respostas_das_que_ficam(con):
     assert cadernos.descrever_origem(con, [{"tipo": "filtro", "criterios": filtro.conferir(novo)}])[0] in cadernos.dados(con, caderno)["origem"]
     with pytest.raises(Exception):
         cadernos.filtro_do_caderno(con, caderno, 3)
+
+
+def test_caderno_antigo_com_filtro_de_dificuldade_continua_abrindo(con):
+    """O filtro de dificuldade saiu da tela (DUVIDAS #58), mas o critério guardado num caderno segue valendo."""
+    lista = questoes(1, 3)
+    lista[0]["dificuldade"] = 4
+    fabrica.prova(con, lista=lista)
+    assert filtro.previa(con, {"anos": [2025], "dificuldades": [4]}, 0)["total"] == 1
+
+
+def test_voltar_a_questao_em_que_parou(con):
+    """Sentido 0: a própria questão; se ela saiu do resultado, a seguinte; se era a última, a que ficou por último."""
+    _, codigos = fabrica.prova(con, 4)
+    ordem = [filtro.previa(con, {"anos": [2025]}, n)["codigo"] for n in range(4)]
+    assert sorted(ordem) == sorted(codigos)
+    r = filtro.previa(con, {"anos": [2025]}, 0, None, ordem[1], 0)
+    assert (r["posicao"], r["codigo"], r["total"]) == (1, ordem[1], 4)
+    con.execute("UPDATE questao SET oculta = 1 WHERE codigo = ?", (ordem[1],))
+    r = filtro.previa(con, {"anos": [2025]}, 0, None, ordem[1], 0)
+    assert (r["posicao"], r["codigo"], r["total"]) == (1, ordem[2], 3)
+    con.execute("UPDATE questao SET oculta = 1 WHERE codigo = ?", (ordem[3],))
+    r = filtro.previa(con, {"anos": [2025]}, 0, None, ordem[3], 0)
+    assert (r["posicao"], r["codigo"], r["total"]) == (1, ordem[2], 2)

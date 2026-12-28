@@ -9,7 +9,7 @@ import { acertoGeral, barras, colunas, diaLongo, esconderDica, linhaDoTempo, por
 const PAGINAS = [
   ['desempenho', 'Desempenho'], ['evolucao', 'Evolução'], ['atividades', 'Atividades'], ['configuracao', 'Configuração'],
 ];
-const PADRAO = () => ({ periodo: '7', nos: [], bancas: [], pastas: null, dificuldades: [] });
+const PADRAO = () => ({ periodo: '7', nos: [], bancas: [], pastas: null });
 let recorte = PADRAO(); // vale enquanto o programa está aberto; recarregar a página volta ao padrão
 let modoDaEvolucao = 'numero';
 let ordemDasAtividades = 'decrescente';
@@ -46,7 +46,6 @@ async function comFiltros(conteudo, pagina) {
     escolhaMultipla('Matéria', 'nos', valores.materias, rascunho),
     escolhaMultipla('Banca', 'bancas', valores.bancas, rascunho),
     escolhaMultipla('Pasta', 'pastas', valores.pastas.flatMap((p) => [p, ...(p.dentro ?? []).map((s) => ({ ...s, rotulo: `${p.rotulo} › ${s.rotulo}`, dentroDe: p.valor }))]), rascunho, { todasPorPadrao: true }),
-    escolhaMultipla('Dificuldade', 'dificuldades', valores.dificuldades, rascunho),
   ];
   const barra = h('form.barra-de-filtros', {
     'aria-label': 'Filtros das estatísticas',
@@ -111,14 +110,11 @@ function escolhaMultipla(rotulo, chave, opcoes, rascunho, { todasPorPadrao = fal
     return h('li', { classe: o.dentroDe !== undefined ? 'recuado' : '' }, h('label.opcao', entrada, h('span', o.rotulo,
       o.respostas !== undefined && h('span.apoio.nivel', ` ${contar(o.respostas, 'resposta', 'respostas')}`))));
   });
-  const comContagem = opcoes.some((o) => o.respostas !== undefined);
-  const nenhumaComFaixa = comContagem && chave === 'dificuldades' && opcoes.every((o) => o.valor === 0 || vazia(o));
   const marcarTodas = (sim) => { for (const c of caixas.values()) if (!c.disabled) c.checked = sim; mudar(); };
   const raiz = h('details.escolha-multipla',
     h('summary.botao', `${rotulo}: `, resumo),
     h('fieldset.painel-da-escolha', h('legend.so-leitor', rotulo),
       opcoes.length ? h('ul.lista-de-escolha.rolavel', itens) : h('p.apoio', 'Nada para escolher ainda.'),
-      nenhumaComFaixa && h('p.apoio', { 'data-sem-faixa': '' }, 'Nenhuma questão respondida tem faixa de dificuldade. As provas oficiais não trazem essa informação: a faixa é escolhida ao editar a questão.'),
       opcoes.length > 1 && h('div.linha', botao('Marcar todas', () => marcarTodas(true), { tipo: 'pequeno' }), botao('Desmarcar todas', () => marcarTodas(false), { tipo: 'pequeno' })),
       !todasPorPadrao && h('p.apoio', 'Nada marcado é o mesmo que todas.')));
   escrever();
@@ -128,7 +124,7 @@ function escolhaMultipla(rotulo, chave, opcoes, rascunho, { todasPorPadrao = fal
   };
 }
 
-const temFiltro = () => recorte.nos.length || recorte.bancas.length || recorte.dificuldades.length || recorte.pastas !== null;
+const temFiltro = () => recorte.nos.length || recorte.bancas.length || recorte.pastas !== null;
 
 // Desempenho
 
@@ -271,7 +267,7 @@ async function usarComoFiltro(marcadas) {
   if (!nos.length) { avisar('O filtro de questões não tem a opção "sem matéria". Marque uma matéria ou um assunto.'); return; }
   const ok = await confirmar('Usar como filtro', [
     'O filtro de questões vai abrir só com a matéria ou o assunto marcado.',
-    'Período, banca, pasta e dificuldade não acompanham.',
+    'Período, banca e pasta não acompanham.',
     ...(semMateria ? ['A linha "Sem matéria" fica de fora: o filtro não tem essa opção.'] : []),
     ...(semAssunto ? ['A linha "Sem assunto" entra como a matéria inteira: o filtro não separa as duas.'] : []),
   ], 'Abrir o filtro');
@@ -378,12 +374,12 @@ async function configuracao(conteudo) {
   }, { tipo: 'principal' });
 
   trocar(conteudo,
-    h('section.folha.pilha.largura-leitura', { 'aria-labelledby': 'titulo-calculo' }, h('h2', { id: 'titulo-calculo' }, 'Cálculo'),
+    h('section.folha.pilha', { 'aria-labelledby': 'titulo-calculo' }, h('h2', { id: 'titulo-calculo' }, 'Cálculo'),
       grupo('Pontuação', 'pontuacao', [['normal', 'Normal: acertos ÷ resolvidas'], ['liquida', 'Líquida: (acertos − erros) ÷ resolvidas']],
         'Na líquida, cada erro desconta um acerto, e o resultado pode ficar negativo.'),
       grupo('Contagem', 'contagem', [['todas', 'Todas as respostas'], ['ultima', 'Só a última resposta de cada questão']],
         'Em "todas", uma questão respondida duas vezes conta duas vezes.')),
-    h('section.folha.pilha.largura-leitura', { 'aria-labelledby': 'titulo-pesos' }, h('h2', { id: 'titulo-pesos' }, 'Pesos e visibilidade das matérias'),
+    h('section.folha.pilha', { 'aria-labelledby': 'titulo-pesos' }, h('h2', { id: 'titulo-pesos' }, 'Pesos e visibilidade das matérias'),
       h('p.apoio', 'O peso vai de 0 a 10 e muda o acerto geral. Peso 0 tira a matéria do geral. Uma matéria escondida some das outras páginas das estatísticas.'),
       pesos.length ? h('div.rolavel', listaNoCelular(h('table.tabela', h('thead', h('tr', h('th', { scope: 'col' }, 'Matéria'), h('th', { scope: 'col' }, 'Peso'), h('th', { scope: 'col' }, 'Mostrar'))),
         h('tbody', pesos.map((p) => h('tr', h('th', { scope: 'row' }, p.m.nome), h('td', p.peso), h('td', p.visivel))))))) : h('p.apoio', 'Ainda não há matérias na árvore.'),
@@ -440,7 +436,7 @@ async function apagarHistorico(recarregar) {
     await recarregar();
   }
   const lugarDaCopia = h('div');
-  return h('section.folha.pilha.largura-leitura', { 'aria-labelledby': 'titulo-apagar' }, h('h2', { id: 'titulo-apagar' }, 'Apagar histórico'),
+  return h('section.folha.pilha', { 'aria-labelledby': 'titulo-apagar' }, h('h2', { id: 'titulo-apagar' }, 'Apagar histórico'),
     h('p.apoio', 'Apaga as respostas das matérias e dos assuntos marcados, em qualquer caderno e fora deles. Zerar um caderno não apaga nada daqui; isto apaga.'),
     d.linhas.length ? lista : h('p.apoio', 'Ainda não há respostas.'),
     d.linhas.length > 0 && h('div.linha', apagar), lugarDaCopia);

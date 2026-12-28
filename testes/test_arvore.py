@@ -1,6 +1,7 @@
 """Matérias e assuntos: critérios 3 a 8 de classificar.md e as regras da árvore."""
 
 import pytest
+from playwright.sync_api import expect
 
 from programa.regras import arvore, respostas
 from programa.regras.erros import ErroDeUso
@@ -314,6 +315,20 @@ def test_busca_sem_acento_mostra_os_niveis_acima(tela, no_ar):
     tela.get_by_role("button", name="Criar “dirigíveis”").click()
     tela.keyboard.press("Enter")
     tela.get_by_role("treeitem", name="dirigíveis").wait_for()
+
+
+def test_a_busca_deixa_digitar_a_palavra_inteira(tela, no_ar):
+    with no_ar.banco() as con:
+        arvore.colar(con, COLAGEM)
+    tela.ir("arvore")
+    busca = tela.get_by_label("Buscar matéria ou assunto")
+    busca.click()
+    tela.keyboard.type("revogação", delay=30)  # letra por letra, sem clicar de novo no campo
+    expect(busca).to_have_value("revogação")
+    expect(busca).to_be_focused()
+    expect(tela.get_by_role("treeitem")).to_have_count(1)
+    tela.keyboard.press("ArrowDown")
+    expect(tela.get_by_role("treeitem", name="Revogação")).to_be_focused()
 
 
 def test_unir_pela_tela_pede_confirmacao_com_totais(tela, no_ar):

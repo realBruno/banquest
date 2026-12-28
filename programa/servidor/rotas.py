@@ -5,7 +5,7 @@ import threading
 from programa import produto
 from programa.regras import (
     anki, aparelhos, arquivos, arvore, busca, cadernos, classificacao, classificar_todas, copia, espacada, estatisticas, favoritas, filtro, gabarito, importacao, lote,
-    pastas, pecas, planilha, preferencias, provas, questoes, raio_x, resolucao, revisao, simulados,
+    pastas, pecas, planilha, preferencias, provas, questoes, raio_x, reportes, resolucao, revisao, simulados,
 )
 from programa.regras.erros import ErroDeUso, NaoEncontrado
 from programa.servidor import copias
@@ -46,6 +46,7 @@ def estado(p):
             "pendentes": um(f"SELECT count(*) FROM ({revisao.PENDENTES})"),
             "revisar_hoje": espacada.para_hoje(p.con),
             "simulado_aberto": um("SELECT count(*) FROM tentativa WHERE entregue_em IS NULL"),
+            "reportadas": reportes.quantos(p.con),
         },
         "no_celular": p.da_rede,
         # A tela só pergunta por pedidos de acesso (/api/contato) enquanto o acesso pelo celular está ligado.
@@ -1060,6 +1061,39 @@ def guardar_comentario(p):
     return {"comentario": resolucao.guardar_comentario(p.con, p.numero("codigo"), p.json.get("texto"))}
 
 
+# Reportes: as questões que parecem erradas
+
+
+@rota("GET", "/api/reportes")
+def ver_reportes(p):
+    return reportes.ver(p.con)
+
+
+@rota("GET", "/api/reportes/motivos")
+def motivos_de_reporte(p):
+    return {"motivos": reportes.MOTIVOS}
+
+
+@rota("PUT", "/api/resolver/{codigo}/reporte")
+def reportar(p):
+    return reportes.reportar(p.con, p.numero("codigo"), p.json.get("motivos"), p.json.get("texto"))
+
+
+@rota("DELETE", "/api/resolver/{codigo}/reporte")
+def retirar_reporte(p):
+    reportes.retirar(p.con, p.numero("codigo"))
+
+
+@rota("POST", "/api/reportes/{id}/resolver")
+def resolver_reporte(p):
+    return reportes.resolver(p.con, p.numero("id"), p.json.get("solucao"))
+
+
+@rota("POST", "/api/reportes/{id}/reabrir")
+def reabrir_reporte(p):
+    return reportes.reabrir(p.con, p.numero("id"))
+
+
 # Favoritas
 
 
@@ -1116,7 +1150,7 @@ def desfavoritar(p):
 @rota("POST", "/api/filtro/previa")
 def previa_do_filtro(p):
     d = p.json
-    return filtro.previa(p.con, d.get("criterios"), d.get("posicao") or 0, d.get("sem"), d.get("vizinha_de"), d.get("sentido") or 1)
+    return filtro.previa(p.con, d.get("criterios"), d.get("posicao") or 0, d.get("sem"), d.get("vizinha_de"), d.get("sentido", 1))
 
 
 @rota("GET", "/api/filtro/valores")
@@ -1135,18 +1169,6 @@ def termo_do_filtro(p):
 def quantidades_do_filtro(p):
     d = p.json
     return filtro.quantidades(p.con, d.get("criterios"), d.get("organizacao") or "hierarquia", d.get("sem"))
-
-
-@rota("POST", "/api/filtro/faixas")
-def faixas_do_filtro(p):
-    d = p.json
-    return filtro.faixas(p.con, d.get("criterios"), d.get("sem"))
-
-
-@rota("POST", "/api/filtro/dificuldade")
-def dificuldade_do_filtro(p):
-    d = p.json
-    return filtro.dificuldade(p.con, d.get("criterios"), d.get("sem"))
 
 
 @rota("POST", "/api/filtro/gerar")
@@ -1210,7 +1232,7 @@ def excluir_filtro(p):
 @rota("POST", "/api/busca")
 def buscar_questoes(p):
     d = p.json
-    return busca.buscar(p.con, d.get("texto"), d.get("posicao") or 0, d.get("vizinha_de"), d.get("sentido") or 1)
+    return busca.buscar(p.con, d.get("texto"), d.get("posicao") or 0, d.get("vizinha_de"), d.get("sentido", 1))
 
 
 @rota("POST", "/api/busca/gerar")
@@ -1329,7 +1351,7 @@ def mudar_meta(p):
 
 @rota("GET", "/api/revisao")
 def recortes_da_revisao(p):
-    return {**revisao.contar(p.con), "provas": revisao.provas_dos_recortes(p.con), "materias": revisao.materias_dos_recortes(p.con),
+    return {**revisao.contar(p.con), **revisao.filtros_dos_recortes(p.con),
             "sessao": revisao.sessao(p.con), "programada": espacada.resumo(p.con),
             "ordens": revisao.ORDENS}
 
@@ -1449,6 +1471,12 @@ def baixar_pacote_do_anki(p):
 @rota("GET", "/api/raio-x/valores")
 def valores_do_raio_x(p):
     return raio_x.valores(p.con)
+
+
+@rota("POST", "/api/raio-x/nomes")
+def nomes_do_raio_x(p):
+    d = p.json
+    return raio_x.nomes(p.con, d.get("campo"), d.get("trecho") or "", d.get("recorte"))
 
 
 @rota("POST", "/api/raio-x")

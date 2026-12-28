@@ -473,9 +473,27 @@ CREATE INDEX cartao_resposta_questao ON cartao_resposta (questao);
 CREATE INDEX cartao_resposta_dia ON cartao_resposta (dia);
 """
 
+# Reportes (pedido do usuário em 28/12/2026): a questão que parece errada, com o motivo, até alguém corrigir.
+# Um reporte aberto por questão; os resolvidos ficam, com o que foi feito.
+_FORMATO_12 = """
+CREATE TABLE reporte (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  questao INTEGER NOT NULL REFERENCES questao (codigo) ON DELETE CASCADE,
+  motivos TEXT NOT NULL,
+  texto TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL,
+  resolvido_em TEXT,
+  solucao TEXT
+);
+CREATE INDEX reporte_questao ON reporte (questao);
+CREATE UNIQUE INDEX reporte_aberto ON reporte (questao) WHERE resolvido_em IS NULL;
+-- O raio-X conta centenas de milhares de questões: com este índice, não precisa ler o texto de cada uma.
+CREATE INDEX IF NOT EXISTS questao_raio_x ON questao (codigo, oculta, tipo, no);
+"""
+
 # Número do formato -> o que fazer para chegar nele a partir do anterior.
 CONVERSOES = {1: _FORMATO_1, 2: _FORMATO_2, 3: _FORMATO_3, 4: _formato_4, 5: _FORMATO_5, 6: _FORMATO_6, 7: _FORMATO_7,
-              8: _FORMATO_8, 9: _FORMATO_9, 10: _FORMATO_10, 11: _FORMATO_11}
+              8: _FORMATO_8, 9: _FORMATO_9, 10: _FORMATO_10, 11: _FORMATO_11, 12: _FORMATO_12}
 COPIAS_ANTES_DE_CONVERTER = 2  # quantas cópias "antes do formato N" ficam guardadas
 
 

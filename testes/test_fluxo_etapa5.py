@@ -6,7 +6,6 @@ Com FOTOS=pasta, guarda uma foto de cada passo, para conferir a aparência.
 """
 
 import os
-import re
 from pathlib import Path
 
 import pytest
@@ -95,8 +94,8 @@ def test_estatisticas_painel_e_revisao_so_com_o_teclado(chrome, no_ar, tema):
         t.acionar("Revisar agora")
         t.titulo("Sessão de revisão")
         expect(tela.locator(".alternativa-resolver")).to_have_count(5)
-        codigo = int(re.search(r"Código (\d+)\.", tela.locator("main").inner_text()).group(1))
-        t.ir_ate("Próxima questão da prévia")
+        codigo = int(tela.locator("article.resolucao").get_attribute("data-codigo"))
+        t.ir_ate("Próxima")
         t.tecla(certas[codigo].lower())
         t.acionar("Responder")
         expect(tela.locator("[data-resultado=certa]")).to_be_visible()

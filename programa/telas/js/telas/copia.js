@@ -10,6 +10,7 @@ const ESTADOS = {
 const NOMES = {
   provas: 'Provas', na_lixeira: 'Provas na lixeira', questoes: 'Questões', respostas: 'Respostas', nos: 'Matérias e assuntos',
   anotacoes: 'Anotações', comentarios: 'Comentários', imagens: 'Imagens', rascunhos: 'Importações pela metade',
+  reportes: 'Reportes',
 };
 
 export async function abrirCopia(raiz, endereco) {
@@ -248,7 +249,7 @@ export async function abrirCopia(raiz, endereco) {
   trocar(raiz,
     h('div.cabeca', h('div', h('p.migalha', h('a', { href: '#/preferencias' }, 'Preferências')), h('h1', 'Cópia de segurança'),
       h('p', 'Nada sai deste computador sozinho. Por isso, a cópia é a única proteção contra um defeito nele.'))),
-    h('div.largura-leitura.partes', { classe: pelaRede ? 'pelo-celular' : '' }, situacao,
+    h('div.partes', { classe: pelaRede ? 'pelo-celular' : '' }, situacao,
       h(pelaRede ? 'p.apoio' : 'p.apoio.so-estreita', { 'data-so-situacao': '' }, 'No celular aparece só a situação. Para configurar, restaurar ou exportar, use o computador.'),
       !pelaRede && h('div.so-computador.partes', automatica, restauracao, exportacao)));
   await carregar();

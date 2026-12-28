@@ -242,13 +242,14 @@ def posicionar(con, onde, valores, posicao=0, vizinha_de=None, sentido=1):
     """Total e uma questão do resultado, das mais novas para as mais antigas.
 
     Com `vizinha_de`, a próxima (sentido 1) ou a anterior (-1) a essa questão, mesmo que ela tenha
-    saído do resultado (respondida na prévia com "sem as resolvidas", por exemplo)."""
+    saído do resultado (respondida na prévia com "sem as resolvidas", por exemplo). Com sentido 0, a
+    própria questão, para voltar a ela, ou a seguinte se ela não estiver mais no resultado."""
     total = con.execute(f"SELECT count(*) FROM questao q WHERE {onde}", valores).fetchone()[0]
     linha = None
     if vizinha_de is not None:
-        if type(vizinha_de) is not int or sentido not in (1, -1):
+        if type(vizinha_de) is not int or sentido not in (1, 0, -1):
             raise ErroDeUso("Pedido de navegação inválido.", codigo="navegacao")
-        comparar, ordem = ("<", "DESC") if sentido == 1 else (">", "ASC")
+        comparar, ordem = {1: ("<", "DESC"), 0: ("<=", "DESC"), -1: (">", "ASC")}[sentido]
         linha = con.execute(
             f"SELECT q.codigo FROM questao q WHERE {onde} AND q.codigo {comparar} ? ORDER BY q.codigo {ordem} LIMIT 1", (*valores, vizinha_de)
         ).fetchone()
@@ -256,7 +257,7 @@ def posicionar(con, onde, valores, posicao=0, vizinha_de=None, sentido=1):
         posicao = con.execute(f"SELECT count(*) FROM questao q WHERE {onde} AND q.codigo > ?", (*valores, linha[0])).fetchone()[0]
     else:
         if vizinha_de is not None:  # passou do fim (ou do começo): fica na ponta
-            posicao = total - 1 if sentido == 1 else 0
+            posicao = total - 1 if sentido >= 0 else 0
         posicao = min(max(int(posicao or 0), 0), max(total - 1, 0))
         linha = con.execute(f"SELECT q.codigo FROM questao q WHERE {onde} ORDER BY {_ORDEM} LIMIT 1 OFFSET ?", (*valores, posicao)).fetchone()
     return {"total": total, "posicao": posicao, "codigo": linha[0] if linha else None}
@@ -320,7 +321,7 @@ def termo(con, formato, texto):
     return {"termo": texto, "total": contar(con, {"formato": formato, "termos": [texto]})}
 
 
-# Resumo: quantidades e dificuldade
+# Resumo: quantidades
 
 
 def quantidades(con, criterios, organizacao="hierarquia", sem=None):
@@ -356,26 +357,6 @@ def quantidades(con, criterios, organizacao="hierarquia", sem=None):
     else:
         linhas.sort(key=lambda x: (-x["total"], chave(x["nome"])))
     return {"total": total, "linhas": linhas}
-
-
-def dificuldade(con, criterios, sem=None):
-    """D6: a média usa só as questões com faixa e diz quantas ficaram de fora."""
-    onde, valores_ = _onde(con, conferir(criterios), sem)
-    r = con.execute(
-        f"SELECT count(q.dificuldade), avg(q.dificuldade), count(*) - count(q.dificuldade) FROM questao q WHERE {onde}", valores_
-    ).fetchone()
-    media = round(r[1], 2) if r[1] is not None else None
-    return {"com_faixa": r[0], "sem_faixa": r[2], "media": media, "faixa": DIFICULDADES[round(media)] if media else None}
-
-
-def faixas(con, criterios, sem=None):
-    """Quantas questões há em cada faixa de dificuldade (0 = sem faixa), com os outros filtros e sem o de
-    dificuldade. As provas oficiais não trazem faixa: ela só existe quando o usuário a escolhe (D6)."""
-    c = dict(conferir(criterios))
-    c["dificuldades"] = []
-    onde, valores_ = _onde(con, c, sem)
-    contas = dict(con.execute(f"SELECT COALESCE(q.dificuldade, 0), count(*) FROM questao q WHERE {onde} GROUP BY 1", valores_).fetchall())
-    return {str(f): contas.get(f, 0) for f in DIFICULDADES}
 
 
 # Geração

@@ -24,7 +24,7 @@ from programa.regras.texto import sem_marcas
 
 _FIGURA = re.compile(r"\[figura \d+\]")
 _SO_A_FIGURA = "aquestãocomoestánaprovaimpressa"  # a questão toda está na figura: as letras não dizem qual é
-_SEU = ("resposta", "anotacao", "favorita", "caderno_item", "simulado_questao", "tentativa_marca", "cartao")
+_SEU = ("resposta", "anotacao", "favorita", "caderno_item", "simulado_questao", "tentativa_marca", "cartao", "reporte")
 BASTA_O_ENUNCIADO = 60  # letras: um enunciado deste tamanho não quer dizer duas coisas em provas diferentes
 COMANDO = 260  # letras: um texto até este tamanho é só o comando ("Acerca de..., julgue os itens a seguir.")
 LADO = 24  # as figuras são comparadas neste tamanho, em cinza

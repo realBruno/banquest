@@ -28,7 +28,7 @@ def test_do_recorte_ao_caderno(tela, no_ar):
     tela.get_by_label("Mostrar").select_option("materias")
     # Outro recorte: cargo por palavras, sem acento.
     tela.get_by_label("Cargo").fill("policia")
-    tela.get_by_role("button", name="Ver", exact=True).click()
+    tela.get_by_label("Cargo").press("Enter")
     expect(tela.locator("[data-numero=Provas]")).to_have_text("1")
     expect(tela.locator("[data-raio-x]")).to_contain_text("São só 1 prova")
     tela.get_by_label("Cargo").fill("nada disso")

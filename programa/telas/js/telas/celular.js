@@ -8,7 +8,7 @@ const hora = (segundosAtras) => new Date(Date.now() - segundosAtras * 1000).toLo
 
 /** No celular: só o aviso de que aparelhos se autorizam e se removem no computador. */
 export function secaoNoCelular() {
-  return h('section.folha.pilha.junta.largura-leitura', { 'data-celular': '' }, h('h2', 'Celular'),
+  return h('section.folha.pilha.junta', { 'data-celular': '' }, h('h2', 'Celular'),
     h('p', 'Você está usando o programa por um aparelho autorizado.'),
     h('p.apoio', 'Para autorizar ou remover aparelhos, use o computador: Preferências, Celular.'));
 }
@@ -176,7 +176,7 @@ export async function secaoNoComputador() {
     desenhar();
   }
 
-  const secao = h('section.folha.pilha.largura-leitura', { 'data-celular': '', 'aria-labelledby': 'titulo-celular' },
+  const secao = h('section.folha.pilha', { 'data-celular': '', 'aria-labelledby': 'titulo-celular' },
     h('h2', { id: 'titulo-celular' }, 'Celular'),
     h('p.apoio', 'Use o programa pelo celular ou pelo tablet, na rede de casa.'),
     escolha, corpo,

@@ -67,7 +67,7 @@ def test_ano_soma_e_banca_restringe_na_tela(filtro, no_ar):
     total(filtro, "10 questões encontradas")
     marcar(filtro, "2024")
     total(filtro, "20 questões encontradas")
-    expect(filtro.locator(".barra-da-previa .posicao")).to_have_text("Questão 1 de 20")
+    expect(filtro.locator(".previa-do-filtro .posicao")).to_have_text("Questão 1 de 20")
     dimensao(filtro, "Banca")
     marcar(filtro, "Banca Imaginária")
     total(filtro, "4 questões encontradas")
@@ -112,7 +112,6 @@ def test_sem_resultado_avisa_e_os_filtros_ficam(filtro, no_ar):
     expect(filtro.get_by_role("heading", name="Nenhuma questão com esta combinação")).to_be_visible()
     expect(filtro.get_by_role("button", name="Gerar caderno")).to_be_disabled()
     expect(filtro.get_by_role("button", name="Editar quantidades")).to_be_disabled()
-    expect(filtro.get_by_role("button", name="Calcular dificuldade")).to_be_disabled()
     assert ativos(filtro) == ["Banca: Banca Imaginária", "Ano: 2023"]
 
 
@@ -139,7 +138,7 @@ def test_quantidades_repartem_o_total_e_corrigem_o_excesso(filtro, no_ar):
     campo_total.press("Enter")
     expect(campo_total).to_have_value("700")
     filtro.get_by_role("button", name="Cancelar").click()
-    expect(filtro.locator(".barra-da-previa .posicao")).to_have_text("Questão 1 de 700")
+    expect(filtro.locator(".previa-do-filtro .posicao")).to_have_text("Questão 1 de 700")
     # Aplicadas, as quantidades valem na geração.
     filtro.get_by_role("button", name="Editar quantidades").click()
     campo_total.fill("10")
@@ -256,42 +255,6 @@ def test_termo_sem_resultado_avisa_e_termos_somam(filtro, no_ar):
     expect(filtro.locator(".valores-do-filtro").get_by_role("checkbox", name="pirilampo")).to_be_visible()
 
 
-def test_dificuldade_media_e_as_de_fora(filtro, no_ar):
-    """D6."""
-    with no_ar.banco() as con:
-        lista = questoes(1, 3)
-        lista[0]["dificuldade"], lista[1]["dificuldade"] = 4, 5
-        fabrica.prova(con, lista=lista)
-    filtro.ir("filtro")
-    filtro.get_by_role("button", name="Calcular dificuldade").click()
-    expect(filtro.locator(".dificuldade")).to_contain_text("Difícil (média 4,5 de 1 a 5), com 2 questões que têm faixa. Uma questão sem faixa ficou de fora da média.")
-
-
-def test_faixa_sem_questoes_fica_desligada_e_explicada(filtro, no_ar):
-    """As provas oficiais não trazem dificuldade: a faixa vazia fica desligada, com o número à vista."""
-    with no_ar.banco() as con:
-        fabrica.prova(con, lista=questoes(1, 4))
-    filtro.ir("filtro")
-    dimensao(filtro, "Ano")
-    marcar(filtro, "2025")
-    dimensao(filtro, "Opções avançadas")
-    valores = filtro.locator(".valores-do-filtro")
-    expect(valores.locator("[data-sem-faixa]")).to_contain_text("As provas oficiais não trazem essa informação")
-    expect(valores.get_by_role("checkbox", name="Fácil", exact=True)).to_be_disabled()
-    expect(valores.get_by_role("checkbox", name="Sem dificuldade", exact=True)).to_be_enabled()
-    expect(valores.get_by_role("checkbox", name="Sem dificuldade", exact=True)).to_have_accessible_description("4 questões")
-    with no_ar.banco() as con:
-        con.execute("UPDATE questao SET dificuldade = 2 WHERE codigo = (SELECT min(codigo) FROM questao)")
-    marcar(filtro, "Sem dificuldade")
-    total(filtro, "3 questões encontradas")  # uma acabou de ganhar faixa
-    dimensao(filtro, "Ano")
-    filtro.locator(".valores-do-filtro").get_by_role("checkbox", name="2025", exact=True).uncheck()
-    dimensao(filtro, "Opções avançadas")
-    expect(valores.get_by_role("checkbox", name="Fácil", exact=True)).to_be_enabled()
-    expect(valores.get_by_role("checkbox", name="Fácil", exact=True)).to_have_accessible_description("1 questão")
-    expect(valores.locator("[data-sem-faixa]")).to_have_count(0)
-
-
 def test_previa_responde_de_verdade_e_anda(filtro, no_ar):
     """filtro.md, prévia: a resposta entra no histórico e tira a questão de "sem as resolvidas"."""
     with no_ar.banco() as con:
@@ -299,9 +262,9 @@ def test_previa_responde_de_verdade_e_anda(filtro, no_ar):
     filtro.ir("filtro")
     dimensao(filtro, "Ano")
     marcar(filtro, "2025")
-    expect(filtro.locator(".barra-da-previa .posicao")).to_have_text("Questão 1 de 3")
+    expect(filtro.locator(".previa-do-filtro .posicao")).to_have_text("Questão 1 de 3")
     previa = filtro.locator(".previa-do-filtro")
-    expect(previa).to_contain_text(f"Código {codigos[2]}")
+    expect(previa.locator(f"article[data-codigo=\'{codigos[2]}\']")).to_be_visible()
     expect(previa.locator(".alternativa-resolver")).to_have_count(5)  # a questão carregou
     previa.locator("article").focus()
     filtro.keyboard.press("c")  # a questão 3 tem gabarito D: erra
@@ -309,8 +272,8 @@ def test_previa_responde_de_verdade_e_anda(filtro, no_ar):
     expect(previa.locator("[data-resultado=errada]")).to_be_visible()
     filtro.get_by_role("button", name="Sem anuladas").focus()
     filtro.keyboard.press("a")  # fora da prévia, letra não marca nada
-    filtro.get_by_role("button", name="Próxima questão da prévia").click()
-    expect(previa).to_contain_text(f"Código {codigos[1]}")
+    filtro.get_by_role("button", name="Próxima", exact=True).click()
+    expect(previa.locator(f"article[data-codigo=\'{codigos[1]}\']")).to_be_visible()
     expect(previa.locator(".alternativa-resolver")).to_have_count(5)
     with no_ar.banco() as con:
         assert con.execute("SELECT count(*) FROM resposta").fetchone()[0] == 1
@@ -330,7 +293,7 @@ def test_busca_por_codigo_e_sem_resultado(tela, no_ar):
     campo.fill(f"#{codigos[1]}")
     campo.press("Enter")
     expect(tela.locator(".total-do-filtro")).to_have_text("1 questão encontrada")
-    expect(tela.locator(".previa-do-filtro")).to_contain_text(f"Código {codigos[1]}")
+    expect(tela.locator(".previa-do-filtro article")).to_have_attribute("data-codigo", str(codigos[1]))
     expect(tela.get_by_role("button", name="Gerar caderno")).to_be_enabled()
     campo.fill("submarino")
     tela.get_by_role("button", name="Buscar").click()

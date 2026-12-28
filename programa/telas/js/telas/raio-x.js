@@ -3,6 +3,7 @@
 
 import { api, avisar, botao, caixa, campo, contar, h, listaNoCelular, mostrarErro, numero, questoes, selecao, tentar, trocar, usarAtalhos } from '../base.js';
 import { icone } from '../icones.js';
+import { campoComLista } from '../pecas/campo-com-lista.js';
 import { campoDePasta } from '../pecas/destino.js';
 import { porcento } from '../pecas/graficos.js';
 
@@ -39,20 +40,23 @@ export async function abrir(raiz) {
   let todas = false;
   const abertas = new Set();
 
-  const cargo = h('input', { type: 'search', value: recorte.cargo, placeholder: 'Ex.: agente polícia', autocomplete: 'off' });
-  const orgao = h('input', { type: 'search', value: recorte.orgao, placeholder: 'Ex.: tribunal regional', autocomplete: 'off' });
+  // Cargo e órgão: dá para escolher na lista, que segue a banca e os anos, ou digitar um trecho.
+  const porNome = (chave, rotulo, dica) => campoComLista({
+    rotulo, dica, valor: recorte[chave], exato: recorte[`${chave}_exato`],
+    pedir: (trecho) => api('POST', '/api/raio-x/nomes', { campo: chave, trecho, recorte }, { quieto: true }),
+    aoMudar: (valor, exato) => { recorte[chave] = valor; recorte[`${chave}_exato`] = exato; carregar(); },
+  });
   const listaDeAnos = (chave, texto) => selecao([['', texto], ...anos.map((a) => [a, a])], recorte[chave] ?? '', (v) => { recorte[chave] = v ? Number(v) : null; carregar(); });
-  const filtros = h('form.linha.filtros-do-raio-x', { onsubmit: (e) => { e.preventDefault(); ler(); } },
+  const filtros = h('form.linha.filtros-do-raio-x', { onsubmit: (e) => e.preventDefault() },
     campo('Banca', selecao([['', 'Todas as bancas'], ...bancas.map((b) => [b.nome, `${b.nome} (${numero(b.provas)} ${b.provas === 1 ? 'prova' : 'provas'})`])], recorte.banca, (v) => { recorte.banca = v; carregar(); })),
-    campo('Cargo', cargo), campo('Órgão', orgao),
-    campo('De', listaDeAnos('de', 'Início')), campo('Até', listaDeAnos('ate', 'Hoje')),
-    h('div.campo', h('span.rotulo', { 'aria-hidden': 'true' }, ' '), botao('Ver', null, { type: 'submit' })));
-  const ler = () => { recorte.cargo = cargo.value; recorte.orgao = orgao.value; carregar(); };
-  for (const c of [cargo, orgao]) c.addEventListener('change', ler);
+    porNome('cargo', 'Cargo', 'Escolha ou digite'), porNome('orgao', 'Órgão', 'Escolha ou digite'),
+    campo('De', listaDeAnos('de', 'Início')), campo('Até', listaDeAnos('ate', 'Hoje')));
   const area = h('div', { 'aria-live': 'polite', 'data-raio-x': '' });
 
   async function carregar() {
     const minha = ++vez;
+    area.setAttribute('aria-busy', 'true');
+    if (!dados) trocar(area, h('p.apoio', 'Contando as questões…'));
     try {
       const r = await api('POST', '/api/raio-x', recorte);
       if (minha !== vez) return;
@@ -60,7 +64,7 @@ export async function abrir(raiz) {
       todas = false;
       abertas.clear();
       desenhar();
-    } catch (erro) { if (minha === vez) mostrarErro(erro); }
+    } catch (erro) { if (minha === vez) mostrarErro(erro); } finally { if (minha === vez) area.removeAttribute('aria-busy'); }
   }
 
   const nomeDoRecorte = () => [recorte.banca || 'Todas as bancas', recorte.cargo, recorte.orgao].filter(Boolean).join(', ');
@@ -182,6 +186,7 @@ export async function abrir(raiz) {
     h('div.cabeca', h('div', h('h1', 'Raio-X da banca'), h('p', 'O que mais cai, contado nas provas que você tem.'))),
     h('section.folha.escolhas-do-raio-x', { 'aria-label': 'Escolher as provas' }, filtros),
     area);
-  await carregar();
+  // A página aparece logo; a conta das bancas grandes chega em seguida.
+  await Promise.race([carregar(), new Promise((r) => { setTimeout(r, 200); })]);
   return undefined;
 }

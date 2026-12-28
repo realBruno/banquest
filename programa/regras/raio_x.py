@@ -7,26 +7,46 @@ foram dados pelo próprio programa; por isso o resultado diz quantas têm assunt
 
 import json
 import random
-from collections import defaultdict
+from collections import Counter, OrderedDict, defaultdict
+from functools import lru_cache
 
 from programa.regras import cadernos
 from programa.regras.erros import ErroDeUso
 from programa.regras.filtro import _Arvore
-from programa.regras.texto import chave
+from programa.regras.texto import chave as chave_do_texto
+
+chave = lru_cache(maxsize=60000)(chave_do_texto)  # os mesmos órgãos e cargos, a cada mudança do recorte
 
 ANOS_NA_TABELA = 10
+NOMES_NA_LISTA = 60
 _QUESTOES = """FROM prova p JOIN questao_prova qp ON qp.prova = p.id JOIN questao q ON q.codigo = qp.questao
                WHERE p.id IN (SELECT value FROM json_each(?)) AND q.oculta = 0 AND q.tipo <> 'discursiva'"""
+_COM_INDICE = """CROSS JOIN questao q INDEXED BY questao_raio_x ON q.codigo = qp.questao
+                 WHERE q.oculta = 0 AND q.tipo <> 'discursiva'"""
 QUAIS = {"nao_resolvidas": "Só as que ainda não resolvi", "erradas": "Só as que errei por último", "todas": "Todas"}
 
 
 def valores(con):
-    """As bancas que têm provas, das com mais questões para as com menos, e os anos."""
+    """As bancas que têm provas, das com mais provas para as com menos, e os anos."""
     bancas = [dict(r) for r in con.execute(
-        """SELECT p.banca AS nome, count(DISTINCT p.id) AS provas, count(DISTINCT qp.questao) AS questoes, min(p.ano) AS de, max(p.ano) AS ate
-           FROM prova p JOIN questao_prova qp ON qp.prova = p.id WHERE p.excluida_em IS NULL AND p.banca <> ''
-           GROUP BY p.banca ORDER BY questoes DESC, p.banca""")]
+        """SELECT banca AS nome, count(*) AS provas, min(ano) AS de, max(ano) AS ate FROM prova
+           WHERE excluida_em IS NULL AND banca <> '' AND EXISTS (SELECT 1 FROM questao_prova qp WHERE qp.prova = prova.id)
+           GROUP BY banca ORDER BY provas DESC, banca""")]
     return {"bancas": bancas, "quais": QUAIS}
+
+
+def nomes(con, campo, trecho, recorte):
+    """Os órgãos ou os cargos que existem no resto do recorte, para escolher numa lista."""
+    if campo not in ("orgao", "cargo"):
+        raise ErroDeUso("O recorte do raio-X não é válido.", codigo="recorte")
+    r = conferir({**(recorte if isinstance(recorte, dict) else {}), campo: ""})
+    procurado = chave(_texto(trecho, campo))
+    palavras = procurado.split()
+    quantas = Counter(p[campo] for p in _provas(con, r) if p[campo])
+    achados = [(nome, n, chave(nome)) for nome, n in quantas.items()]
+    achados = [x for x in achados if all(p in x[2] for p in palavras)]
+    achados.sort(key=lambda x: (not x[2].startswith(procurado), -x[1], x[2]) if palavras else (-x[1], x[2]))
+    return {"total": len(achados), "nomes": [{"nome": nome, "provas": n} for nome, n, _ in achados[:NOMES_NA_LISTA]]}
 
 
 def _texto(valor, nome):
@@ -45,6 +65,8 @@ def conferir(recorte):
         if v is not None and type(v) is not int:
             raise ErroDeUso("O ano não é válido.", codigo="recorte", campos=[c])
         saida[c] = v
+    for c in ("orgao", "cargo"):  # escolhido na lista: vale o nome inteiro, e não as palavras dele
+        saida[f"{c}_exato"] = bool(saida[c]) and r.get(f"{c}_exato") is True
     if saida["de"] and saida["ate"] and saida["de"] > saida["ate"]:
         raise ErroDeUso("O primeiro ano vem depois do último.", fazer="Troque os anos.", codigo="recorte", campos=["de"])
     return saida
@@ -59,17 +81,49 @@ def _provas(con, r):
     achadas = con.execute(sql, v).fetchall()
     for campo in ("orgao", "cargo"):
         palavras = chave(r[campo]).split()
-        if palavras:
+        if r[f"{campo}_exato"]:
+            achadas = [p for p in achadas if p[campo] == r[campo]]
+        elif palavras:
             achadas = [p for p in achadas if all(x in chave(p[campo]) for x in palavras)]
     return achadas
 
 
+_guardados = OrderedDict()  # o que entrou na conta -> o resultado dela
+GUARDADOS = 12
+
+
+def _estado(con):
+    """Um número para cada coisa que muda a conta. Só lê índices: custa pouco perto de contar tudo de novo."""
+    questoes = con.execute(
+        """SELECT count(*), sum(no), sum(no * codigo), sum(oculta), sum(tipo = 'discursiva')
+           FROM questao INDEXED BY questao_raio_x WHERE codigo > 0""").fetchone()
+    provas = con.execute("SELECT count(*) FROM questao_prova").fetchone()
+    respostas = con.execute("SELECT count(*), max(id), total((resultado = 'certa') * id) FROM resposta").fetchone()
+    return tuple(questoes) + tuple(provas) + tuple(respostas)
+
+
 def montar(con, recorte):
     r = conferir(recorte)
-    provas = _provas(con, r)
-    ids = json.dumps([p["id"] for p in provas])
-    ano_de = {p["id"]: p["ano"] for p in provas}
+    provas = [tuple(p) for p in _provas(con, r)]
     arvore = _Arvore(con)
+    nomes_da_arvore = tuple((n, arvore.pai[n], arvore.nome[n]) for n in arvore.nome)
+    marca = (json.dumps(r, sort_keys=True), hash(tuple(provas)), hash(nomes_da_arvore), _estado(con))
+    if marca not in _guardados:
+        _guardados[marca] = _montar(con, r, provas, arvore)
+        while len(_guardados) > GUARDADOS:
+            _guardados.popitem(last=False)
+    return _guardados[marca]
+
+
+def adiantar(con):
+    """Faz a conta com que a tela abre, a da banca com mais provas, quando ela demoraria."""
+    if con.execute("SELECT count(*) FROM questao_prova").fetchone()[0] > 100_000:
+        montar(con, {"banca": valores(con)["bancas"][0]["nome"]})
+
+
+def _montar(con, r, provas, arvore):
+    ids = json.dumps([p[0] for p in provas])
+    ano_de = {p[0]: p[3] for p in provas}
 
     def novo():
         return {"questoes": 0, "provas": set(), "vezes": 0, "anos": defaultdict(int), "certas": 0, "feitas": 0}
@@ -92,32 +146,47 @@ def montar(con, recorte):
         if assunto is not None:
             fazer(nos[materia, assunto])
 
-    todas_provas, vezes = set(), 0
-    for no, prova, n in con.execute(f"SELECT q.no, p.id, count(*) {_QUESTOES} GROUP BY q.no, p.id", (ids,)):
-        def na_prova(d, prova=prova, n=n):
+    # Uma volta só pelas questões das provas; depois, as que estão em mais de uma prova são descontadas.
+    todas_provas, vezes, total, por_ano = set(), 0, 0, defaultdict(int)
+    for no, prova, n in con.execute(
+        f"""SELECT q.no, qp.prova, count(*) FROM json_each(?) j CROSS JOIN questao_prova qp ON qp.prova = j.value
+            {_COM_INDICE} GROUP BY qp.prova, q.no""", (ids,)):
+        ano = ano_de[prova]
+        materia, assunto = onde(no)
+        for d in (nos[materia, None], nos[materia, assunto]) if assunto is not None else (nos[materia, None],):
             d["provas"].add(prova)
             d["vezes"] += n
-
-        somar(no, na_prova)
+            d["questoes"] += n
+            d["anos"][ano] += n
         todas_provas.add(prova)
         vezes += n
-    total, por_ano = 0, defaultdict(int)
-    for no, n in con.execute(f"SELECT no, count(*) FROM (SELECT DISTINCT q.codigo, q.no {_QUESTOES}) GROUP BY no", (ids,)):
-        somar(no, lambda d, n=n: d.__setitem__("questoes", d["questoes"] + n))
         total += n
-        com_assunto += n if onde(no)[1] is not None else 0
-    for no, ano, n in con.execute(f"SELECT no, ano, count(*) FROM (SELECT DISTINCT q.codigo, q.no, p.ano {_QUESTOES}) GROUP BY no, ano", (ids,)):
-        def no_ano(d, ano=ano, n=n):
-            d["anos"][ano] += n
-
-        somar(no, no_ano)
         por_ano[ano] += n
-    for no, certas, feitas in con.execute(
-        f"""SELECT q.no, sum(r.resultado = 'certa'), count(*) FROM resposta r JOIN questao q ON q.codigo = r.questao
-            WHERE r.resultado IN ('certa', 'errada') AND r.questao IN (SELECT qp.questao {_QUESTOES}) GROUP BY q.no""", (ids,)):
-        def feito(d, certas=certas, feitas=feitas):
-            d["certas"] += certas
-            d["feitas"] += feitas
+        com_assunto += n if assunto is not None else 0
+    for no, em in con.execute(
+        f"""SELECT q.no, qp.provas FROM (SELECT x.questao, group_concat(x.prova) AS provas FROM json_each(?) j
+                CROSS JOIN questao_prova x ON x.prova = j.value GROUP BY x.questao HAVING count(*) > 1) qp {_COM_INDICE}""", (ids,)):
+        nos_anos = Counter(ano_de[int(p)] for p in em.split(","))
+        sobra = sum(nos_anos.values()) - 1
+        materia, assunto = onde(no)
+        for d in (nos[materia, None], nos[materia, assunto]) if assunto is not None else (nos[materia, None],):
+            d["questoes"] -= sobra
+            for ano, n in nos_anos.items():
+                d["anos"][ano] -= n - 1
+        total -= sobra
+        com_assunto -= sobra if assunto is not None else 0
+        for ano, n in nos_anos.items():
+            por_ano[ano] -= n - 1
+    respondidas = {}
+    for resposta, no, resultado, prova in con.execute(
+        """SELECT r.id, q.no, r.resultado, qp.prova FROM resposta r CROSS JOIN questao q ON q.codigo = r.questao CROSS JOIN questao_prova qp ON qp.questao = r.questao
+           WHERE r.resultado IN ('certa', 'errada') AND q.oculta = 0 AND q.tipo <> 'discursiva'"""):
+        if prova in ano_de:
+            respondidas[resposta] = (no, resultado == "certa")
+    for no, certa in respondidas.values():
+        def feito(d, certa=certa):
+            d["certas"] += certa
+            d["feitas"] += 1
 
         somar(no, feito)
 
@@ -141,7 +210,7 @@ def montar(con, recorte):
         linhas.append(linha(materia, d, total) | {"assuntos": sorted(filhas, key=ordem)})
     linhas.sort(key=ordem)
     return {
-        "recorte": r, "questoes": total, "provas": len(todas_provas), "orgaos": len({p["orgao"] for p in provas if p["id"] in todas_provas}),
+        "recorte": r, "questoes": total, "provas": len(todas_provas), "orgaos": len({p[1] for p in provas if p[0] in todas_provas}),
         "de": min((ano_de[p] for p in todas_provas), default=None), "ate": max((ano_de[p] for p in todas_provas), default=None),
         "por_prova": round(vezes / len(todas_provas), 1) if todas_provas else 0.0,
         "com_assunto": com_assunto, "sem_materia": nos[None, None]["questoes"] if (None, None) in nos else 0,

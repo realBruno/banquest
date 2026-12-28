@@ -89,4 +89,4 @@ def test_caderno_com_questoes_sorteadas_do_recorte(con):
 
 def test_bancas_da_maior_para_a_menor(con):
     acervo(con)
-    assert [(b["nome"], b["provas"], b["questoes"]) for b in raio_x.valores(con)["bancas"]] == [("Um", 2, 8), ("Dois", 1, 3)]
+    assert [(b["nome"], b["provas"]) for b in raio_x.valores(con)["bancas"]] == [("Um", 2), ("Dois", 1)]

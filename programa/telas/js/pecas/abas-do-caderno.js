@@ -46,7 +46,6 @@ async function novoCaderno({ titulo, nome, extra = [], quantas, gerar }) {
 
 async function indice({ raiz, caderno, irParaQuestoes }) {
   const organizar = selecao(Object.entries(ORGANIZACOES), caderno.organizacao);
-  const ordem = selecao([['data', 'Data (mais nova primeiro)'], ['dificuldade', 'Dificuldade']], caderno.ordem_topico);
   let mostrarQuantidade = false;
   let removendo = false;
   const lista = h('div.indice');
@@ -104,9 +103,9 @@ async function indice({ raiz, caderno, irParaQuestoes }) {
   }
 
   async function reorganizar() {
-    if (organizar.value === caderno.organizacao && ordem.value === caderno.ordem_topico) { avisar('O caderno já está assim.'); return; }
+    if (organizar.value === caderno.organizacao) { avisar('O caderno já está assim.'); return; }
     if (!await confirmar('Reorganizar o caderno?', 'Os números das questões mudam. As respostas, favoritas e anotações acompanham cada questão.', 'Reorganizar')) return;
-    if (await tentar(() => api('POST', `/api/cadernos/${caderno.id}/organizar`, { organizacao: organizar.value, ordem_topico: ordem.value })) === undefined) return;
+    if (await tentar(() => api('POST', `/api/cadernos/${caderno.id}/organizar`, { organizacao: organizar.value, ordem_topico: caderno.ordem_topico })) === undefined) return;
     avisar('Caderno reorganizado.');
     location.replace(`#/caderno/${caderno.id}/indice?r=${Date.now()}`);
   }
@@ -116,7 +115,7 @@ async function indice({ raiz, caderno, irParaQuestoes }) {
     opcao('radio', 'Quantidade', { name: 'numero-do-topico', onchange: () => { mostrarQuantidade = true; desenhar(); } }));
   trocar(raiz,
     h('section.folha.pilha',
-      h('div.linha.alinha-embaixo', campo('Organizar por', organizar), campo('Ordem dentro do tópico', ordem), botao('Reorganizar', reorganizar, { tipo: 'principal' })),
+      h('div.linha.alinha-embaixo', campo('Organizar por', organizar), botao('Reorganizar', reorganizar, { tipo: 'principal' })),
       h('div.linha.entre', numeroAoLado, h('div.linha',
         botao('Expandir tudo', () => lista.querySelectorAll('details').forEach((d) => { d.open = true; }), { tipo: 'pequeno' }),
         botao('Retrair tudo', () => lista.querySelectorAll('details').forEach((d) => { d.open = false; }), { tipo: 'pequeno' }))),
@@ -373,7 +372,7 @@ async function configuracoes({ raiz, caderno }) {
   let atalho = dados.atalho;
   const botaoDoAtalho = botao('', trocarAtalho, { 'data-atalho': '' });
   const pasta = await campoDePasta({ valor: dados.pasta });
-  const desenharAtalho = () => trocar(botaoDoAtalho, atalho ? 'Tirar o atalho do início' : 'Criar atalho no início');
+  const desenharAtalho = () => trocar(botaoDoAtalho, atalho ? 'Tirar o atalho' : 'Criar atalho');
   desenharAtalho();
 
   const dizer = (texto, tipo = 'boa') => trocar(mensagem, h('p.faixa', { classe: tipo }, texto));
@@ -382,7 +381,7 @@ async function configuracoes({ raiz, caderno }) {
     if (await tentar(() => api('POST', `/api/cadernos/${caderno.id}/atalho`, { ligado: !atalho })) === undefined) return;
     atalho = !atalho;
     desenharAtalho();
-    avisar(atalho ? `Atalho criado. “${dados.nome}” aparece no início.` : 'Atalho tirado do início.');
+    avisar(atalho ? `Atalho criado. “${dados.nome}” aparece no alto da página Cadernos.` : 'Atalho tirado.');
   }
 
   async function verificar() {

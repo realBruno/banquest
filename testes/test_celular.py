@@ -498,6 +498,7 @@ def test_dados_antigos_ganham_copia_antes_de_converter(tmp_path):
     pasta = banco.preparar(tmp_path / "dados")
     with banco.abrir(pasta) as con:
         prova(con, 2)
+        con.execute("DROP TABLE reporte")
         con.execute("DROP TABLE cartao_resposta")
         con.execute("DROP TABLE cartao")
         con.execute("DROP TABLE palpite")

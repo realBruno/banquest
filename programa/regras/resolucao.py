@@ -11,7 +11,7 @@ Estado de cada item no caderno:
     nao               ainda não resolvida
 """
 
-from programa.regras import cadernos, espacada, preferencias, questoes, respostas
+from programa.regras import cadernos, espacada, preferencias, questoes, reportes, respostas
 from programa.regras.banco import em_lotes, gravacao, marcas
 from programa.regras.erros import ErroDeUso, NaoEncontrado
 from programa.regras.tempo import carimbo
@@ -200,6 +200,7 @@ def questao(con, codigo, caderno=None):
     q["favorita"] = {"grupo": fav["grupo"], "nome": fav["nome"] or "Sem grupo"} if fav else None
     q["anotacao"] = ler_anotacao(con, codigo)
     q["tem_comentario"] = bool(con.execute("SELECT 1 FROM comentario WHERE questao = ?", (codigo,)).fetchone())
+    q["reporte"] = reportes.aberto(con, codigo)
     q["espacada"] = espacada.situacao(con, codigo)
     q["sem_gabarito"] = q["tipo"] != "discursiva" and gabarito is None and q["situacao"] != "anulada"
     q["item"] = None

@@ -40,7 +40,7 @@ def test_resultado_que_chega_depois_de_trocar_de_questao_vai_para_a_questao_cert
     tela.keyboard.press("ArrowRight")
     posicao(tela, 2, 3)
     presos[0].continue_()
-    expect(tela.locator("[data-placar]")).to_contain_text("1 resolvida")
+    expect(tela.locator("[data-placar]")).to_have_attribute("title", re.compile("^1 resolvida "))
     # A questão 2 continua em branco, pronta para responder.
     expect(tela.locator("[data-resultado]")).to_have_count(0)
     expect(alternativa(tela, "A")).to_be_enabled()
@@ -64,7 +64,7 @@ def test_da_para_responder_a_segunda_enquanto_a_primeira_ainda_vai(tela, no_ar):
     esperar_preso(tela, presos, 2)
     for rota in presos:
         rota.continue_()
-    expect(tela.locator("[data-placar]")).to_contain_text("2 resolvidas")
+    expect(tela.locator("[data-placar]")).to_have_attribute("title", re.compile("^2 resolvidas "))
     expect(tela.locator("[data-resultado='errada']")).to_be_visible()
     assert respostas_gravadas(no_ar) == 2
 

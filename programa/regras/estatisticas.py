@@ -8,8 +8,7 @@ dicionário, conferido por `conferir`:
      "de": "2026-12-01", "ate": "2026-12-20",   só no intervalo
      "nos": [12, 0],            matéria ou assunto (o ramo inteiro); 0 é "sem matéria"
      "bancas": ["…"],           a questão está em alguma prova dessas bancas
-     "pastas": [1, 0] | None,   None: todas e as de fora de cadernos (D24); 0 é "fora de cadernos"
-     "dificuldades": [0, 1, …, 5]}
+     "pastas": [1, 0] | None,   None: todas e as de fora de cadernos (D24); 0 é "fora de cadernos"}
 
 O que conta: certas e erradas entram em resolvidas, acertos e erros. Discursiva feita (D4) e anulada
 (D1) têm contador próprio e ficam fora dos percentuais. Matéria oculta some de tudo, menos da
@@ -24,7 +23,6 @@ from programa.regras import cadernos, cartoes, preferencias
 from programa.regras.banco import gravacao, marcas
 from programa.regras.erros import ErroDeUso
 from programa.regras.favoritas import PALAVRA_APAGAR
-from programa.regras.filtro import DIFICULDADES
 from programa.regras.tempo import agora
 
 PERIODOS = {
@@ -88,13 +86,10 @@ def conferir(recorte):
         if de > ate:
             raise ErroDeUso("A data inicial vem depois da final.", fazer="Troque as datas de lugar.", codigo="datas")
         saida["de"], saida["ate"] = de, ate
-    for campo in ("nos", "dificuldades"):
-        valores = r.get(campo) or []
-        if not isinstance(valores, list) or not all(type(v) is int and (v >= 0 or campo == "nos") for v in valores):
-            raise ErroDeUso("O recorte não é válido.", codigo="recorte")
-        if campo == "dificuldades" and any(v not in DIFICULDADES for v in valores):
-            raise ErroDeUso("Esta dificuldade não existe.", codigo="recorte")
-        saida[campo] = sorted(set(valores))
+    nos = r.get("nos") or []
+    if not isinstance(nos, list) or not all(type(v) is int for v in nos):
+        raise ErroDeUso("O recorte não é válido.", codigo="recorte")
+    saida["nos"] = sorted(set(nos))
     bancas = r.get("bancas") or []
     if not isinstance(bancas, list) or not all(isinstance(b, str) for b in bancas):
         raise ErroDeUso("O recorte não é válido.", codigo="recorte")
@@ -230,9 +225,6 @@ def _respostas(con, recorte, arvore, hoje_=None, contagem=None):
             f" WHERE p.banca IN ({marcas(recorte['bancas'])}))"
         )
         valores += recorte["bancas"]
-    if recorte["dificuldades"]:
-        partes.append(f"COALESCE(q.dificuldade, 0) IN ({marcas(recorte['dificuldades'])})")
-        valores += recorte["dificuldades"]
     if recorte["pastas"] is not None:
         opcoes = []
         pastas = [p for p in recorte["pastas"] if p != FORA]
@@ -245,7 +237,7 @@ def _respostas(con, recorte, arvore, hoje_=None, contagem=None):
             opcoes.append("r.caderno IS NULL")
         partes.append("(" + " OR ".join(opcoes or ["0"]) + ")")  # nenhuma pasta: nenhum resultado
     sql = f"""SELECT r.id, r.questao, r.resultado, r.data, substr(r.data, 1, 10) AS dia, q.no
-              FROM resposta r JOIN questao q ON q.codigo = r.questao
+              FROM resposta r CROSS JOIN questao q ON q.codigo = r.questao
               WHERE {" AND ".join(partes)}"""
     if (contagem or preferencias.ler(con, "estatisticas.contagem")) == "ultima":
         # Só a última resposta de cada questão, dentro do recorte. PROVISORIO: ver DUVIDAS #39.
@@ -393,16 +385,11 @@ def valores(con):
     pastas = [{"valor": p["id"], "rotulo": p["nome"], "dentro": [{"valor": s["id"], "rotulo": s["nome"]} for s in p["dentro"]]}
               for p in cadernos.todas_as_pastas(con)]
     pastas.append({"valor": FORA, "rotulo": "Fora de cadernos", "dentro": []})
-    # Respostas por faixa de dificuldade: as provas oficiais não trazem faixa, então quase tudo é "sem".
-    por_faixa = dict(con.execute(
-        """SELECT COALESCE(q.dificuldade, 0), count(*) FROM resposta r JOIN questao q ON q.codigo = r.questao
-           WHERE r.resultado IN ('certa', 'errada', 'feita', 'anulada') GROUP BY 1""").fetchall())
     return {
         "periodos": [{"valor": v, "rotulo": r} for v, r in PERIODOS.items()],
         "materias": materias,
         "bancas": [{"valor": b, "rotulo": b} for b in bancas],
         "pastas": pastas,
-        "dificuldades": [{"valor": v, "rotulo": r, "respostas": por_faixa.get(v, 0)} for v, r in DIFICULDADES.items()],
     }
 
 

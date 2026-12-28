@@ -29,7 +29,7 @@ async function abrirInicio(raiz) {
 
   async function carregar() {
     const { importacoes } = await api('GET', '/api/importacoes');
-    trocar(rascunhos, importacoes.length > 0 && h('section.folha.largura-leitura', h('h2', 'Continuar de onde parou'),
+    trocar(rascunhos, importacoes.length > 0 && h('section.folha', h('h2', 'Continuar de onde parou'),
       h('ul.lista', importacoes.map((i) => {
         const nome = i.caminho === 'propria' ? 'Questões próprias' : i.dados.nome;
         return h('li.linha.entre',
@@ -54,7 +54,7 @@ async function abrirInicio(raiz) {
     h('div.cabeca', h('div', h('h1', 'Importar'), h('p', 'Todos os caminhos passam pela conferência. Nada é gravado antes de você revisar.'))),
     h('div.faixa.atencao.so-estreita', h('p', 'Esta tela é pequena para importar. Funciona, mas no computador fica mais fácil.')),
     rascunhos,
-    h('section.folha.largura-leitura', h('h2', 'Começar'), h('ul.lista',
+    h('section.folha', h('h2', 'Começar'), h('ul.lista',
       caminho('PDF da prova', 'O programa separa as questões do arquivo, e você confere cada uma com a página original ao lado. O gabarito pode vir em PDF também.',
         h('a.botao.principal', { href: '#/importar?caminho=pdf' }, 'Ler PDF da prova')),
       caminho('Várias provas de uma vez', 'Escolha muitos PDFs, ou uma pasta, com provas e gabaritos misturados. O programa forma os pares, sugere os dados e lê uma por vez; cada prova passa pela conferência.',
@@ -105,7 +105,7 @@ async function abrirDados(raiz, caminho, prova) {
   trocar(raiz,
     h('div.cabeca', h('div', h('p.migalha', h('a', { href: '#/importar' }, 'Importar')), h('h1', 'Dados da prova'),
       h('p', { pdf: 'Depois disto, você escolhe o arquivo da prova.', planilha: 'Depois disto, você escolhe a planilha.' }[caminho] ?? 'Depois disto, você digita as questões.'))),
-    h('form.folha.pilha.largura-leitura', { onsubmit: (ev) => ev.preventDefault(), novalidate: true }, formulario.caixa, h('div.linha', ler)));
+    h('form.folha.pilha', { onsubmit: (ev) => ev.preventDefault(), novalidate: true }, formulario.caixa, h('div.linha', ler)));
   return { aoMostrar: () => formulario.focar() };
 }
 
@@ -135,7 +135,7 @@ function abrirArquivo(raiz, imp) {
   }, h('label.rotulo', { for: 'arquivo' }, 'Escolha a planilha, ou arraste para cá'), entrada, nome);
   trocar(raiz,
     h('div.cabeca', h('div', h('p.migalha', h('a', { href: '#/importar' }, 'Importar')), h('h1', imp.dados.nome), h('p', 'Arquivo .xlsx ou .csv no formato da planilha-modelo.'))),
-    h('section.folha.pilha.largura-leitura', area, h('div.linha', ler, h('a.botao', { href: '/api/planilha-modelo', download: 'planilha-modelo.xlsx' }, 'Baixar planilha-modelo'))));
+    h('section.folha.pilha', area, h('div.linha', ler, h('a.botao', { href: '/api/planilha-modelo', download: 'planilha-modelo.xlsx' }, 'Baixar planilha-modelo'))));
   return { aoMostrar: () => entrada.focus() };
 }
 
@@ -190,7 +190,7 @@ function abrirPdf(raiz, imp) {
       cancelar.disabled = true;
       await tentar(() => api('POST', `/api/tarefas/${r.tarefa}/cancelar`));
     });
-    trocar(lugar, h('section.folha.pilha.largura-leitura', { 'aria-label': 'Leitura' }, h('h2', 'Lendo a prova'), barra.caixa, h('div.linha', cancelar)));
+    trocar(lugar, h('section.folha.pilha', { 'aria-label': 'Leitura' }, h('h2', 'Lendo a prova'), barra.caixa, h('div.linha', cancelar)));
     cancelar.focus();
     let feita;
     try {
@@ -215,7 +215,7 @@ function abrirPdf(raiz, imp) {
     const faltam = r.faltando.length
       ? `${r.faltando.length === 1 ? 'Falta o número' : 'Faltam os números'} ${r.faltando.slice(0, 20).join(', ')}${r.faltando.length > 20 ? ` e mais ${r.faltando.length - 20}` : ''}.`
       : 'Nenhum número está faltando.';
-    trocar(lugar, h('section.folha.pilha.largura-leitura.fim-da-leitura', { 'aria-label': 'Fim da leitura' },
+    trocar(lugar, h('section.folha.pilha.fim-da-leitura', { 'aria-label': 'Fim da leitura' },
       h('h2', `${questoes(r.total)} ${r.total === 1 ? 'lida' : 'lidas'} em ${contar(r.paginas, 'página', 'páginas')}`),
       h('ul.totais-da-leitura',
         h('li', h('strong', numero(r.prontas)), r.prontas === 1 ? ' pronta' : ' prontas'),
@@ -234,7 +234,7 @@ function abrirPdf(raiz, imp) {
     const botaoLer = botao('Ler a prova', ler, { tipo: 'principal', disabled: !prova?.legivel });
     const botaoDigitar = prova && botao('Digitar com a página ao lado', digitar, { tipo: prova.legivel ? '' : 'principal' });
     trocar(lugar,
-      h('section.folha.pilha.largura-leitura', { 'aria-label': 'Arquivos' },
+      h('section.folha.pilha', { 'aria-label': 'Arquivos' },
         areaDeArquivo('prova', 'Arquivo da prova (PDF), ou arraste para cá', 'Uma ou duas colunas. Capa, cabeçalho, rodapé e folha de rascunho ficam de fora.'),
         prova && campo('Versão do arquivo (opcional)', versao, { apoio: 'Quando a prova tem mais de uma versão, diga qual é esta. Ajuda a escolher a versão certa do gabarito.' }),
         prova && !prova.legivel && h('div.faixa.atencao', { role: 'alert' },

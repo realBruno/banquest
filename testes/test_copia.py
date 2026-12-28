@@ -299,8 +299,8 @@ def test_copia_do_formato_1_ganha_as_marcas_de_conferencia(con, pasta, destino, 
     antiga = banco.preparar(pasta.parent / "dados do formato 1")
     with aberto(antiga) as velha:
         encher(velha, antiga, etapa2=False)
-        # Volta ao formato 1: sem o que os formatos 2 a 11 criaram, como numa cópia feita antes deles.
-        velha.executescript("""DROP TABLE cartao_resposta; DROP TABLE cartao; DROP TABLE palpite; DROP INDEX parte_peca; ALTER TABLE parte DROP COLUMN peca; ALTER TABLE prova DROP COLUMN nome_antes_de_juntar; DROP TABLE aparelho; DROP TABLE tentativa_marca; DROP TABLE tentativa; DROP TABLE simulado_questao;
+        # Volta ao formato 1: sem o que os formatos 2 a 12 criaram, como numa cópia feita antes deles.
+        velha.executescript("""DROP TABLE reporte; DROP TABLE cartao_resposta; DROP TABLE cartao; DROP TABLE palpite; DROP INDEX parte_peca; ALTER TABLE parte DROP COLUMN peca; ALTER TABLE prova DROP COLUMN nome_antes_de_juntar; DROP TABLE aparelho; DROP TABLE tentativa_marca; DROP TABLE tentativa; DROP TABLE simulado_questao;
             DROP TABLE simulado_parte; DROP TABLE simulado; DROP TABLE sessao_revisao; DROP TABLE meta_diaria; DROP TABLE materia_estatistica;
             DROP INDEX resposta_data; DROP INDEX resposta_caderno;
             CREATE TABLE resposta_antiga (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -526,10 +526,15 @@ def test_no_docker_a_pasta_das_copias_continua_disponivel(con, pasta, destino, m
 
 def test_resto_de_copia_interrompida_e_limpo(con, pasta, destino):
     encher(con, pasta, provas=1)
-    (destino / "copia-de-estudo-2026-01-01-000000.zip.parcial").write_bytes(b"meia copia")
+    resto = destino / "copia-de-estudo-2026-01-01-000000.zip.parcial"
+    resto.write_bytes(b"meia copia")
+    ontem = agora().timestamp() - 86400
+    os.utime(resto, (ontem, ontem))
     (destino / "outra-coisa.zip.parcial").write_bytes(b"de outro programa")
+    # Mexido agora: é a cópia que outro programa está gravando na mesma pasta.
+    (destino / "copia-de-estudo-2026-01-02-000000.zip.parcial").write_bytes(b"em andamento")
     feita = copia.criar(con, pasta, destino)
-    assert nomes(destino) == sorted([feita["nome"], "outra-coisa.zip.parcial"])
+    assert nomes(destino) == sorted([feita["nome"], "outra-coisa.zip.parcial", "copia-de-estudo-2026-01-02-000000.zip.parcial"])
 
 
 # Quando copiar e quando avisar
@@ -717,7 +722,7 @@ def test_danificada_na_lista_sem_botao_de_restaurar(tela, com_dados, destino):
 @pytest.mark.criterio("copia-de-seguranca.md", 8)
 def test_aviso_no_inicio_quando_a_copia_tem_8_dias(tela, com_dados):
     tela.ir("inicio")
-    tela.locator("[data-bloco=cadernos]").wait_for()
+    tela.locator("[data-bloco=sequencia]").wait_for()
     assert tela.locator("[data-copia]").count() == 0
     with com_dados.banco() as con:
         boa = preferencias.ler(con, "copia.ultima_boa")

@@ -6,7 +6,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from programa.__main__ import por_na_memoria
+from programa.__main__ import por_na_memoria, tocar
+from testes import fabrica
 
 PROJETO = Path(__file__).resolve().parent.parent
 
@@ -55,6 +56,15 @@ def test_o_banco_vai_inteiro_para_a_memoria_ao_abrir(tmp_path, monkeypatch):
     assert not por_na_memoria(tmp_path / "nao-existe.sqlite")
     monkeypatch.setattr("os.sysconf", lambda nome: 1024)  # 1 MB de memória: não caberia
     assert not por_na_memoria(arquivo)
+
+
+def test_as_contas_das_telas_sao_refeitas_sem_mudar_nada(con):
+    """O programa as refaz de tempos em tempos, para o sistema não as tirar da memória."""
+    tocar(con)  # sem nenhuma prova também funciona
+    fabrica.prova(con, 3)
+    antes = con.total_changes
+    tocar(con)
+    assert con.total_changes == antes and not con.in_transaction
 
 
 def test_o_programa_ja_aberto_responde_na_mesma_pasta(tmp_path):

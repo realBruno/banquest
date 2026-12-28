@@ -130,47 +130,36 @@ def test_evolucao_e_atividades_mostram_os_numeros_em_tabela(tela, no_ar):
     expect(tela.locator(".barras-deitadas")).to_contain_text("Matemática das nuvens")
 
 
-def test_dificuldade_sem_respostas_fica_desligada_e_explicada(tela, no_ar):
-    with no_ar.banco() as con:
-        _, lingua, _ = duas_materias(con)
-        responder(con, lingua[0])
-        responder(con, lingua[1], acerto=False)
-    tela.ir("estatisticas/desempenho")
-    tela.locator("summary", has_text="Dificuldade:").click()
-    painel = tela.locator("details[open] .painel-da-escolha")
-    expect(painel.locator("[data-sem-faixa]")).to_contain_text("Nenhuma questão respondida tem faixa de dificuldade")
-    expect(painel.get_by_role("checkbox", name="Fácil 0 respostas", exact=True)).to_be_disabled()
-    expect(painel.get_by_role("checkbox", name="Sem dificuldade 2 respostas", exact=True)).to_be_enabled()
-
-
 # Painel
 
 
 @pytest.mark.criterio("painel.md", 1)
-def test_atalho_aparece_no_painel_e_pode_sair(tela, no_ar):
+def test_atalho_aparece_no_alto_de_cadernos_e_pode_sair(tela, no_ar):
+    """Os cadernos saíram do painel (DUVIDAS #58): os atalhos ficam no alto da página Cadernos."""
     with no_ar.banco() as con:
         _, lingua, _ = duas_materias(con)
         caderno = cadernos.de_codigos(con, "Caderno com atalho", lingua, None)
         cadernos.ligar_atalho(con, caderno)
-    tela.ir("inicio")
-    tela.get_by_role("button", name="Atalhos").click()
-    item = tela.locator("[data-caderno='Caderno com atalho']")
-    expect(item.get_by_role("link", name="Caderno com atalho")).to_be_visible()
-    item.get_by_role("button", name="Remover o atalho de Caderno com atalho").click()
-    expect(item).to_have_count(0)
-    expect(tela.locator("[data-incentivo]")).to_be_visible()
+    tela.ir("cadernos")
+    atalhos = tela.locator("[data-atalhos]")
+    atalhos.get_by_role("link", name="Caderno com atalho").click()
+    tela.ir(f"caderno/{caderno}/configuracoes")
+    tela.get_by_role("button", name="Tirar o atalho").click()
+    expect(tela.locator(".aviso")).to_contain_text("Atalho tirado.")
     with no_ar.banco() as con:
         assert con.execute("SELECT atalho FROM caderno WHERE id = ?", (caderno,)).fetchone()[0] == 0
+    tela.ir("cadernos")
+    expect(tela.get_by_role("heading", name="Cadernos", exact=True)).to_be_visible()
+    expect(atalhos).to_have_count(0)
 
 
 @pytest.mark.criterio("painel.md", 2)
-def test_sem_atalhos_o_painel_incentiva_a_criar_um_caderno(tela, no_ar):
+def test_sem_atalhos_a_pagina_de_cadernos_leva_a_criar_um(tela, no_ar):
     with no_ar.banco() as con:
         duas_materias(con)
-    tela.ir("inicio")
-    tela.get_by_role("button", name="Atalhos").click()
-    expect(tela.locator("[data-incentivo]")).to_contain_text("crie um caderno novo pelo filtro")
-    expect(tela.get_by_role("link", name="Criar caderno")).to_be_visible()
+    tela.ir("cadernos")
+    expect(tela.locator("[data-atalhos]")).to_have_count(0)
+    expect(tela.get_by_role("button", name="Novo caderno")).to_be_visible()
 
 
 @pytest.mark.criterio("painel.md", 3)
@@ -239,13 +228,13 @@ def test_bloco_de_7_dias_recolhido_ao_abrir_tem_os_numeros_do_desempenho(tela, n
         assert preferencias.ler(con, "painel.recolhidos") == []
 
 
-def test_painel_vazio_mostra_os_tres_passos(tela, no_ar):
+def test_painel_tem_so_o_essencial(tela, no_ar):
+    """Pedido de 28/12/2026 (DUVIDAS #58): sem os primeiros passos e sem os cadernos."""
     tela.ir("inicio")
-    passos = tela.locator("[data-passos] ol > li")
-    expect(passos).to_have_count(3)
-    expect(passos.nth(0)).to_contain_text("Importar uma prova")
-    expect(passos.nth(1)).to_contain_text("Classificar por matéria e assunto")
-    expect(passos.nth(2)).to_contain_text("Criar o primeiro caderno")
+    tela.locator("main .cabeca").get_by_role("link", name="Importar uma prova").wait_for()
+    assert tela.locator("main h2").all_inner_texts() == ["Últimos 7 dias", "Sequência de estudo"]
+    for fora in ("[data-passos]", "[data-recentes]", "[data-bloco=cadernos]"):
+        expect(tela.locator(fora)).to_have_count(0)
 
 
 # Revisão
@@ -288,7 +277,7 @@ def test_modo_uma_por_vez_mostra_a_questao_inteira_sem_resposta(tela, no_ar):
     tela.get_by_role("checkbox", name="Favoritas (2)").check()
     expect(tela.locator("[data-total]")).to_have_text("2 questões")
     tela.get_by_role("radio", name="Uma questão por vez").check()
-    expect(tela.locator(".barra-da-previa .posicao")).to_have_text("Questão 1 de 2")
+    expect(tela.locator(".previa-do-filtro .posicao")).to_have_text("Questão 1 de 2")
     expect(tela.locator(".alternativa-resolver")).to_have_count(5)
     expect(tela.locator("[data-resultado]")).to_have_count(0)  # sem resposta, mesmo respondida no caderno
     tela.locator(".alternativa-resolver").nth(0).click()
@@ -370,21 +359,21 @@ def test_sessao_pela_tela_acerta_e_oferece_repetir_a_errada(tela, no_ar):
     progresso = tela.locator("[data-progresso]")
     expect(progresso).to_have_text("0 respondidas de 2 · 0 acertos · 0 saíram das pendentes")
     for vez in range(2):
-        tela.locator(".alternativa-resolver").first.wait_for()
-        texto = tela.locator("main").inner_text()
-        atual = next(c for c in lingua[:2] if f"Código {c}." in texto)
+        expect(tela.locator(".posicao")).to_have_text(f"Questão {vez + 1} de 2")
+        tela.locator(".alternativa-resolver input:enabled").first.wait_for()
+        atual = int(tela.locator("article.resolucao").get_attribute("data-codigo"))
         letra = gabarito[atual] if vez == 0 else erro[atual]
         tela.locator(f".alternativa-resolver[data-letra='{letra}']").click()
         tela.get_by_role("button", name="Responder", exact=True).click()
         expect(tela.locator("[data-resultado]")).to_be_visible()
         if vez == 0:
             expect(progresso).to_have_text("1 respondida de 2 · 1 acerto · 1 saiu das pendentes")
-            tela.get_by_role("button", name="Próxima questão da prévia").click()
+            tela.get_by_role("button", name="Próxima", exact=True).click()
     tela.get_by_role("button", name="Terminar a sessão").click()
     resumo = tela.locator("[data-resumo-da-sessao]")
     expect(resumo).to_contain_text("Continuam pendentes")
     tela.get_by_role("button", name="Repetir as 1 que errei de novo").click()
-    expect(tela.locator(".barra-da-previa .posicao")).to_have_text("Questão 1 de 1")
+    expect(tela.locator(".previa-do-filtro .posicao")).to_have_text("Questão 1 de 1")
 
 
 @pytest.mark.criterio("revisao-unica.md", 6)
@@ -399,14 +388,14 @@ def test_sessao_na_questao_4_reabre_na_questao_4(chrome, no_ar):
         tela.ir("revisao")
         expect(tela.locator("[data-sessao]")).to_contain_text("questão 4 de 10")
         tela.get_by_role("link", name="Retomar a sessão").click()
-        expect(tela.locator(".barra-da-previa .posicao")).to_have_text("Questão 4 de 10")
-        tela.get_by_role("button", name="Próxima questão da prévia").click()
-        expect(tela.locator(".barra-da-previa .posicao")).to_have_text("Questão 5 de 10")
+        expect(tela.locator(".previa-do-filtro .posicao")).to_have_text("Questão 4 de 10")
+        tela.get_by_role("button", name="Próxima", exact=True).click()
+        expect(tela.locator(".previa-do-filtro .posicao")).to_have_text("Questão 5 de 10")
         tela.wait_for_timeout(300)
     # Outro navegador, do zero: a posição vem dos dados, não da tela.
     with abrir_tela(chrome, no_ar) as tela:
         tela.ir("revisao/sessao")
-        expect(tela.locator(".barra-da-previa .posicao")).to_have_text("Questão 5 de 10")
+        expect(tela.locator(".previa-do-filtro .posicao")).to_have_text("Questão 5 de 10")
 
 
 # Preferências de estudo
@@ -427,7 +416,6 @@ def test_placar_desligado_nas_preferencias_some_do_caderno(tela, no_ar):
     tela.get_by_role("button", name="Responder", exact=True).click()
     expect(tela.locator("[data-resultado]")).to_be_visible()
     expect(tela.locator("[data-placar]")).to_have_count(0)
-    expect(tela.locator("[data-ocultavel=placar]")).to_contain_text("Placar oculto")
 
 
 def test_meta_diaria_pelas_preferencias(tela, no_ar):

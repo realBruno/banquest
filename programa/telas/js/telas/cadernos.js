@@ -91,7 +91,7 @@ async function abrirLista(raiz) {
   trocar(raiz,
     h('div.cabeca', h('div', h('h1', 'Cadernos'), h('p', 'Um caderno guarda uma seleção de questões para resolver aos poucos, com placar, tempo e estatísticas. Os cadernos ficam em pastas.')),
       h('div.linha', botao('Nova pasta', () => novaPasta(null, recarregar)), botao([icone('novo'), 'Novo caderno'], novoCaderno, { tipo: 'principal' }))),
-    r.atalhos.length > 0 && h('section.folha', h('h2', 'Atalhos'), h('ul.linha', r.atalhos.map((c) => h('li', h('a.botao', { href: `#/caderno/${c.id}` }, '★ ', c.nome))))),
+    r.atalhos.length > 0 && h('section.folha', { 'data-atalhos': '' }, h('h2', 'Atalhos'), h('ul.linha', r.atalhos.map((c) => h('li', h('a.botao', { href: `#/caderno/${c.id}` }, '★ ', c.nome))))),
     h('section.folha.pilha',
       h('div.linha.entre', campo('Procurar caderno', busca), h('div.linha', emGrade, h('a.botao.pequeno', { href: '#/lixeira' }, 'Lixeira'))),
       achados, lista));
@@ -239,7 +239,7 @@ async function abrirPasta(raiz, endereco, id) {
     return h('li.caderno-na-lista', { 'data-caderno': c.id },
       h('div.linha-de-item', marcar, icone('cadernos'),
         h('div.nome-e-dados',
-          h('h3', h('a', { href: `#/caderno/${c.id}` }, c.nome), c.atalho && h('span.marca-de-atalho', { title: 'Tem atalho no início' }, ' ★', h('span.so-leitor', ' (com atalho)'))),
+          h('h3', h('a', { href: `#/caderno/${c.id}` }, c.nome), c.atalho && h('span.marca-de-atalho', { title: 'Tem atalho' }, ' ★', h('span.so-leitor', ' (com atalho)'))),
           h('p.apoio', `${questoes(c.questoes)} · criado ${dataHora(c.criado_em)}${c.aberto_em ? ` · aberto ${dataHora(c.aberto_em)}` : ''}`)),
         desempenho('caderno', c.id, c.nome), menu));
   }
@@ -359,7 +359,7 @@ async function abrirPasta(raiz, endereco, id) {
 
   async function atalho(c) {
     if (await tentar(() => api('POST', `/api/cadernos/${c.id}/atalho`, { ligado: !c.atalho })) === undefined) return;
-    avisar(c.atalho ? `Atalho de “${c.nome}” tirado do início.` : `Atalho criado. “${c.nome}” aparece no início.`);
+    avisar(c.atalho ? `Atalho de “${c.nome}” tirado.` : `Atalho criado. “${c.nome}” aparece no alto desta página.`);
     await carregar();
   }
 

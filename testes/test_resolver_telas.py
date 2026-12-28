@@ -69,7 +69,7 @@ def test_acerto_destaca_e_soma_no_placar(tela, no_ar):
     tela.get_by_role("button", name="Responder").click()
     expect(tela.locator("[data-resultado=certa]")).to_contain_text("acertou")
     expect(tela.locator(f".alternativa-resolver[data-letra={certa(1)}]")).to_have_class(re.compile("marcada certa"))
-    expect(tela.locator("[data-placar]")).to_have_text("1 resolvida · 1 acerto · 0 erros · 100% de acerto")
+    expect(tela.locator("[data-placar]")).to_have_attribute("title", "1 resolvida · 1 acerto · 0 erros · 100% de acerto")
 
 
 @pytest.mark.criterio("resolucao.md", 3)
@@ -137,6 +137,7 @@ def test_numero_que_nao_existe_avisa_e_fica(tela, no_ar):
     caderno, _ = preparar(no_ar)
     tela.ir(f"caderno/{caderno}")
     posicao(tela, 1)
+    tela.locator(".saltos summary").click()
     tela.get_by_label("Número da questão").fill("99")
     tela.get_by_label("Número da questão").press("Enter")
     expect(tela.locator(".aviso")).to_contain_text("Digite um número de 1 a 20.")
@@ -235,7 +236,7 @@ def test_marcada_continua_depois_de_recarregar(tela, no_ar):
     tela.wait_for_timeout(300)
     tela.reload()
     expect(alternativa(tela, "D")).to_be_checked()
-    expect(tela.locator("[data-placar]")).to_have_text("0 resolvidas · 0 acertos · 0 erros")
+    expect(tela.locator("[data-placar]")).to_have_attribute("title", "0 resolvidas · 0 acertos · 0 erros")
     assert respostas_gravadas(no_ar) == 0
 
 
@@ -263,6 +264,7 @@ def test_tres_pendentes_avisam_e_levam_a_proxima(tela, no_ar):
         expect(alternativa(tela, "A")).to_be_checked()
         tela.keyboard.press("ArrowRight")
     posicao(tela, 4)
+    tela.locator(".saltos summary").click()
     tela.get_by_label("Número da questão").fill("9")
     tela.get_by_label("Número da questão").press("Enter")
     posicao(tela, 9)
@@ -270,7 +272,7 @@ def test_tres_pendentes_avisam_e_levam_a_proxima(tela, no_ar):
     tela.get_by_role("button", name="Ir à próxima pendente").click()
     posicao(tela, 1)
     tela.get_by_role("button", name="Enviar todas").click()
-    expect(tela.locator("[data-placar]")).to_contain_text("3 resolvidas")
+    expect(tela.locator("[data-placar]")).to_have_attribute("title", re.compile("^3 resolvidas "))
     expect(tela.locator("[data-pendentes]")).to_have_count(0)
 
 
@@ -325,11 +327,19 @@ def test_questao_sozinha_entra_como_fora_de_cadernos(tela, no_ar):
 def test_marcador_de_ocultar_fica_guardado(tela, no_ar):
     caderno, _ = preparar(no_ar, 3)
     tela.ir(f"caderno/{caderno}")
-    tela.get_by_role("button", name="Ocultar assunto").click()
-    expect(tela.locator("[data-ocultavel=assunto]")).to_contain_text("Assunto oculto")
+    assunto = tela.locator("[data-assunto]")
+    expect(assunto).to_be_visible()
+    tela.locator(".paineis .mais-acoes summary").click()
+    tela.get_by_role("button", name="O que aparece na questão").click()
+    caixa = tela.get_by_role("dialog")
+    caixa.get_by_role("checkbox", name="Assunto").uncheck()
+    caixa.get_by_role("button", name="Fechar").click()
+    expect(assunto).to_have_count(0)
     tela.wait_for_timeout(300)
     tela.reload()
-    expect(tela.locator("[data-ocultavel=assunto]")).to_contain_text("Assunto oculto")
+    tela.locator(".alternativa-resolver").first.wait_for()
+    expect(assunto).to_have_count(0)
+    expect(tela.locator("[data-origem]")).to_be_visible()
 
 
 # Abas do caderno
@@ -405,7 +415,7 @@ def test_zerar_os_erros_pela_tela_volta_para_as_questoes(tela, no_ar):
     tela.ir(f"caderno/{caderno}/estatisticas")
     tela.get_by_role("button", name="Zerar: erros").click()
     tela.get_by_role("dialog").get_by_role("button", name="Zerar").click()
-    expect(tela.locator("[data-placar]")).to_have_text("3 resolvidas · 3 acertos · 0 erros · 100% de acerto")
+    expect(tela.locator("[data-placar]")).to_have_attribute("title", "3 resolvidas · 3 acertos · 0 erros · 100% de acerto")
 
 
 def test_criar_caderno_dos_erros_pela_tela(tela, no_ar):
@@ -419,7 +429,7 @@ def test_criar_caderno_dos_erros_pela_tela(tela, no_ar):
     tela.get_by_role("button", name="Criar e abrir").click()
     expect(tela.locator("main h1")).to_have_text("Erros de Caderno de teste")
     posicao(tela, 1, 2)
-    expect(tela.locator("[data-placar]")).to_have_text("0 resolvidas · 0 acertos · 0 erros")
+    expect(tela.locator("[data-placar]")).to_have_attribute("title", "0 resolvidas · 0 acertos · 0 erros")
 
 
 @pytest.mark.criterio("cadernos.md", 3)
@@ -438,13 +448,12 @@ def test_importar_respostas_informa_na_tela(tela, no_ar):
 
 
 @pytest.mark.criterio("cadernos.md", 12)
-def test_atalho_confirma_e_aparece_no_inicio(tela, no_ar):
+def test_atalho_confirma_e_aparece_em_cadernos(tela, no_ar):
     caderno, _ = preparar(no_ar, 3, nome="Caderno do atalho")
     tela.ir(f"caderno/{caderno}/configuracoes")
-    tela.get_by_role("button", name="Criar atalho no início").click()
+    tela.get_by_role("button", name="Criar atalho").click()
     expect(tela.locator(".aviso")).to_contain_text("Atalho criado.")
-    tela.ir("inicio")
-    tela.get_by_role("button", name="Atalhos").click()  # painel.md: a lista troca no lugar
+    tela.ir("cadernos")
     expect(tela.locator("[data-atalhos]")).to_contain_text("Caderno do atalho")
 
 
@@ -527,21 +536,6 @@ def test_caderno_da_prova_e_criado_e_abre(tela, no_ar):
     expect(tela.locator("[data-resumo]")).to_have_text("O caderno vai ter 4 questões.")
     tela.get_by_role("button", name="Criar e abrir").click()
     posicao(tela, 1, 4)
-
-
-def test_inicio_mostra_os_recentes_e_o_terceiro_passo(tela, no_ar):
-    with no_ar.banco() as con:
-        prova, _ = fabrica.prova(con, 3)
-    tela.ir("inicio")
-    expect(tela.get_by_text("Criar o primeiro caderno")).to_be_visible()
-    with no_ar.banco() as con:
-        (caderno,) = cadernos.criar(con, "Caderno recente", [{"tipo": "prova", "prova": prova}])
-    tela.ir(f"caderno/{caderno}")
-    posicao(tela, 1, 3)
-    tela.ir("inicio")
-    expect(tela.locator("[data-recentes]")).to_contain_text("Caderno recente")
-    # Os três passos são do painel vazio (decisão D33): com o primeiro caderno criado, eles saem.
-    expect(tela.locator("[data-passos]")).to_have_count(0)
 
 
 def test_desempenho_da_pasta_com_numeros_escritos(tela, no_ar):

@@ -101,7 +101,8 @@ export class Lista {
     this.consulta = texto.trim();
     this.marcado = undefined;
     this.desenhar();
-    if (this.consulta) this.marcar(this.visiveis.find((v) => !this.impedidos.has(v.id))?.id);
+    // O foco fica onde a pessoa digita: o primeiro resultado ganha só o destaque.
+    if (this.consulta) this.marcar(this.visiveis.find((v) => !this.impedidos.has(v.id))?.id, false);
   }
 
   /** Abre os níveis acima e marca o nó. */

@@ -11,7 +11,7 @@ computador, pelo navegador, sem cadastro, assinatura ou anúncios.
 
 ## Recursos
 
-- **Questões:** resolução com correção imediata, comentários e anotações.
+- **Questões:** resolução com correção imediata, comentários, anotações e reporte de questões com erro.
 - **Filtros e cadernos:** seleção por matéria, assunto, banca, cargo, órgão e ano.
 - **Simulados:** provas com tempo marcado.
 - **Revisão espaçada:** agenda cada questão com o FSRS, o algoritmo usado pelo Anki.

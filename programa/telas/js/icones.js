@@ -26,6 +26,7 @@ const DESENHOS = {
   anotacao: 'M5 19l.8-3.7L15.5 5.6a1.7 1.7 0 0 1 2.4 0l.5.5a1.7 1.7 0 0 1 0 2.4L8.7 18.2z M13.8 7.3l2.9 2.9',
   desempenho: 'M4 16.5l4.8-5 3.7 3.2L20 7 M15.5 7H20v4.5',
   informacoes: 'M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0 M12 11v5 M12 8h.01',
+  reporte: 'M12 4.5L20.5 19h-17z M12 10v4.2 M12 16.6h.01',
   mais: 'M6 12h.01 M12 12h.01 M18 12h.01',
   anterior: 'M14.5 5.5L8 12l6.5 6.5',
   proxima: 'M9.5 5.5L16 12l-6.5 6.5',

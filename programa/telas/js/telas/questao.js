@@ -1,4 +1,4 @@
-import { api, avisar, botao, caixa, campo, confirmar, contar, h, mostrarErro, opcao, questoes, selecao, tentar, trocar, usarAtalhos } from '../base.js';
+import { api, avisar, botao, caixa, confirmar, contar, h, mostrarErro, opcao, questoes, tentar, trocar, usarAtalhos } from '../base.js';
 import { Mapa } from '../pecas/arvore.js';
 import { editor } from '../pecas/editor.js';
 import { escolherNo } from '../pecas/escolher-no.js';
@@ -42,10 +42,7 @@ export async function abrir(raiz, endereco) {
         tirar: () => { q.texto = null; pecas.redesenharTexto(); marcar(); },
       },
     });
-    const dificuldade = selecao([['', 'Sem dificuldade'], ['1', 'Muito fácil'], ['2', 'Fácil'], ['3', 'Média'], ['4', 'Difícil'], ['5', 'Muito difícil']],
-      q.dificuldade ? String(q.dificuldade) : '', (v) => { q.dificuldade = v ? Number(v) : null; marcar(); });
     trocar(centro, pecas.caixa,
-      campo('Dificuldade (opcional)', dificuldade, { apoio: 'Você escolhe a faixa, se quiser. O filtro pode separar por ela.' }),
       opcao('checkbox', 'Desatualizada', { checked: q.desatualizada, onchange: (e) => { q.desatualizada = e.target.checked; marcar(); } }, 'A lei ou o entendimento mudou. Ela continua valendo e pode ser deixada de fora no filtro.'),
       q.respostas > 0 && h('p.apoio', `Esta questão tem ${contar(q.respostas, 'resposta', 'respostas')} no histórico. Se a resposta certa mudar, ${q.respostas === 1 ? 'ela será corrigida' : 'elas serão corrigidas'} de novo.`),
       h('div.linha.rodape-do-editor', salvar, q.origem === 'propria' && !q.provas.length && botao('Apagar questão', apagar, { tipo: 'perigo' })));
@@ -98,7 +95,7 @@ export async function abrir(raiz, endereco) {
   usarAtalhos([{ tecla: 'ctrl+enter', nome: 'Salvar', acao: gravar }]);
   endereco.titulo(`Questão ${codigo}`);
   const voltar = endereco.consulta.get('voltar');
-  const deOnde = voltar && /^(caderno|resolver)\/\d+$/.test(voltar) ? h('a', { href: `#/${voltar}` }, voltar.startsWith('caderno') ? 'Voltar ao caderno' : 'Voltar à questão') : null;
+  const deOnde = voltar && /^((caderno|resolver)\/\d+|reportadas)$/.test(voltar) ? h('a', { href: `#/${voltar}` }, voltar.startsWith('caderno') ? 'Voltar ao caderno' : voltar === 'reportadas' ? 'Voltar às reportadas' : 'Voltar à questão') : null;
   const volta = deOnde ?? (lugar ? h('a', { href: `#/provas/${lugar.prova}` }, lugar.nome) : q.origem === 'propria' ? h('a', { href: '#/provas/proprias' }, 'Questões próprias') : h('a', { href: '#/provas' }, 'Provas'));
   trocar(raiz,
     h('div.cabeca', h('div', h('p.migalha', volta), h('h1', { tabindex: -1 }, lugar ? `Questão ${lugar.numero}` : `Questão de código ${codigo}`),

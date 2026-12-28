@@ -351,7 +351,7 @@ def test_a_tabela_nova_chega_a_um_banco_do_formato_10(pasta):
     from programa.regras import banco
 
     con = banco.abrir(pasta)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert con.execute("PRAGMA user_version").fetchone()[0] == banco.formato_atual() >= 11
     assert {"cartao", "cartao_resposta"} <= {r[0] for r in con.execute("SELECT name FROM sqlite_master")}
     con.close()
 

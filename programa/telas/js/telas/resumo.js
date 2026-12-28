@@ -86,7 +86,7 @@ export async function abrirResumo(raiz, endereco) {
     const titulo = h('h1', { tabindex: -1 }, `${questoes(total)} ${total === 1 ? 'gravada' : 'gravadas'}`);
     trocar(raiz,
       h('div.cabeca', h('div', titulo, h('p', propria ? 'Ficam na lista de questões próprias.' : imp.dados.nome))),
-      h('section.folha.pilha.largura-leitura',
+      h('section.folha.pilha',
         h('p', `${contar(feito.criadas, 'nova', 'novas')} e ${contar(feito.reaproveitadas, 'reaproveitada', 'reaproveitadas')}.${feito.respostas_alteradas ? ` ${contar(feito.respostas_alteradas, 'resposta antiga mudou', 'respostas antigas mudaram')} de resultado.` : ''}`),
         h('p', feito.sem_materia ? `${questoes(feito.sem_materia)} ainda sem matéria.` : 'Todas já têm matéria.'),
         h('div.linha',

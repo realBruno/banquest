@@ -78,7 +78,7 @@ export async function abrirLote(raiz, endereco) {
       h('div.campo', h('label.rotulo', { for: 'lote-pasta' }, 'Ou uma pasta inteira'), pasta)),
     h('p.apoio', 'Pode arrastar os arquivos para cá. Provas e gabaritos juntos: o programa separa pelo conteúdo e forma os pares pelo nome do arquivo.'),
     envio);
-    return h('section.folha.pilha.largura-leitura', { 'aria-labelledby': 'titulo-escolher' }, h('h2', { id: 'titulo-escolher' }, 'Escolher os arquivos'), zona);
+    return h('section.folha.pilha', { 'aria-labelledby': 'titulo-escolher' }, h('h2', { id: 'titulo-escolher' }, 'Escolher os arquivos'), zona);
   }
 
   // As mudanças vão uma de cada vez, na ordem; ler, preencher e tirar esperam as que estão a caminho.
@@ -312,7 +312,7 @@ export async function abrirLote(raiz, endereco) {
       cancelar.disabled = true;
       await tentar(() => api('POST', `/api/tarefas/${r.tarefa}/cancelar`));
     });
-    trocar(area, h('section.folha.pilha.largura-leitura', { 'aria-label': 'Leitura do lote' },
+    trocar(area, h('section.folha.pilha', { 'aria-label': 'Leitura do lote' },
       h('h2', `Lendo ${contar(r.provas, 'prova', 'provas')}, uma por vez`), barra.caixa,
       h('p.apoio', 'Pode sair desta tela: a leitura continua, e cada prova lida aparece em Importar.'),
       h('div.linha', cancelar)));

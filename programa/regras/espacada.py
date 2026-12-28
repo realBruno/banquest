@@ -15,8 +15,9 @@ from programa.regras.tempo import agora as agora_mesmo
 
 ADIANTAR = timedelta(minutes=20)  # sem mais nada para estudar, mostra antes da hora as que vencem até aqui
 DIAS_DA_PREVISAO = 30
+# CROSS JOIN: o SQLite parte dos cartões, que são poucos, e não das centenas de milhares de questões.
 _VALEM = "q.oculta = 0 AND q.situacao <> 'anulada' AND q.tipo <> 'discursiva' AND q.resposta IS NOT NULL"
-ATIVAS = f"""FROM cartao c JOIN questao q ON q.codigo = c.questao
+ATIVAS = f"""FROM cartao c CROSS JOIN questao q ON q.codigo = c.questao
              WHERE {_VALEM} AND c.suspensa = 0"""
 
 
@@ -143,7 +144,7 @@ def resumo(con, agora=None):
     totais = con.execute(
         f"""SELECT count(*) AS total, coalesce(sum(c.suspensa), 0) AS suspensas, coalesce(sum(c.nao_fixa), 0) AS nao_fixam,
                    coalesce(sum(c.estreia IS NULL AND NOT c.suspensa), 0) AS novas
-            FROM cartao c JOIN questao q ON q.codigo = c.questao WHERE {_VALEM}""").fetchone()
+            FROM cartao c CROSS JOIN questao q ON q.codigo = c.questao WHERE {_VALEM}""").fetchone()
     desde = (hoje - timedelta(days=29)).isoformat()
     lembradas = con.execute(
         "SELECT count(*) AS n, coalesce(sum(nota > 1), 0) AS certas FROM cartao_resposta WHERE situacao = 'revisao' AND dia >= ?",
@@ -151,7 +152,7 @@ def resumo(con, agora=None):
     fora = con.execute(
         f"""SELECT count(*) FROM (SELECT questao FROM (SELECT questao, resultado,
               row_number() OVER (PARTITION BY questao ORDER BY data DESC, id DESC) AS n FROM resposta WHERE resultado IN ('certa', 'errada'))
-            WHERE n = 1 AND resultado = 'errada') u JOIN questao q ON q.codigo = u.questao
+            WHERE n = 1 AND resultado = 'errada') u CROSS JOIN questao q ON q.codigo = u.questao
             WHERE {_VALEM} AND u.questao NOT IN (SELECT questao FROM cartao)""").fetchone()[0]
     return {
         "hoje": contagem(f), "feitas_hoje": f["novas_feitas"] + f["revisoes_feitas"], "seguradas": f["seguradas"],
@@ -208,7 +209,7 @@ def situacoes(con, agora=None):
     """A situação de todas as questões da revisão: {código: {...}}."""
     agora = agora or agora_mesmo()
     return {c["questao"]: _descrever(c, agora) for c in con.execute(
-        f"SELECT c.* FROM cartao c JOIN questao q ON q.codigo = c.questao WHERE {_VALEM}")}
+        f"SELECT c.* FROM cartao c CROSS JOIN questao q ON q.codigo = c.questao WHERE {_VALEM}")}
 
 
 # Opções, em texto como no Anki ("1m 10m 1d")

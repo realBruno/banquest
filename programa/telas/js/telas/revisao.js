@@ -203,10 +203,10 @@ export async function abrir(raiz, endereco) {
           return { total: codigos.length, posicao, codigo: codigos[posicao] };
         },
         aoTrocar: () => usarAtalhos(previa.atalhos()),
-        aviso: (codigo) => `Código ${codigo}. A questão aparece sem resposta, mesmo que já tenha sido respondida. A resposta dada aqui entra no histórico como “fora de cadernos”.`,
+        lembrarEm: () => `revisao:${JSON.stringify(estado)}`,
       });
       trocar(areaDaLista, previa.raiz);
-      previa.abrir(0);
+      previa.retomar();
       return;
     }
     const todasMarcadas = lista.questoes.every((q) => marcadas.has(q.codigo));
@@ -346,7 +346,7 @@ async function abrirSessao(raiz, endereco) {
     }, { tipo: 'principal' });
     trocar(raiz,
       h('div.cabeca', h('div', h('h1', 'Sessão terminada'), h('p', 'As respostas já estão no histórico, como fora de cadernos.'))),
-      h('section.folha.pilha.largura-leitura', { 'data-resumo-da-sessao': '' },
+      h('section.folha.pilha', { 'data-resumo-da-sessao': '' },
         h('dl.totais', [['Questões', s.total], ['Respondidas', s.respondidas], ['Acertos', s.acertos], ['Erros', s.erros],
           ['Saíram das pendentes', s.sairam], ['Continuam pendentes', s.restam]].map(([r, v]) => h('div', h('dt.apoio', r), h('dd.numeros', numero(v))))),
         h('div.linha', repetir, voltar)));
@@ -373,10 +373,9 @@ async function abrirSessao(raiz, endereco) {
       responderEm: (codigo) => `/api/revisao/sessao/${codigo}`,
       aoResponder: (r) => { if (r.sessao) { s = r.sessao; escreverProgresso(); } },
       aoTrocar: () => usarAtalhos(previa.atalhos()),
-      aviso: (codigo) => `Código ${codigo}. A questão aparece sem resposta. A resposta entra no histórico como fora de cadernos, e um acerto tira a questão das pendentes.`,
     });
     trocar(raiz,
-      h('div.cabeca', h('div', h('h1', 'Sessão de revisão'), h('p', 'A lista ficou fixa no começo. Fechar o programa guarda a posição.'))),
+      h('div.cabeca', h('div', h('h1', 'Sessão de revisão'), h('p', 'As questões aparecem sem a resposta. Um acerto tira a questão das pendentes, e a posição fica guardada.'))),
       h('div.linha.entre.barra-da-sessao', progresso, h('div.linha', terminar, voltar)),
       previa.raiz);
     escreverProgresso();

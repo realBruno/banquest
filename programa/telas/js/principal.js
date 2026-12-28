@@ -3,6 +3,7 @@
 import './fila.js'; // envia as respostas guardadas no aparelho quando a conexão volta
 import { api, avisar, caixa, h, mostrarErro, numero, trocar, usarAtalhos, atalhosDaTela, ErroDoPrograma } from './base.js';
 import { icone } from './icones.js';
+import { acompanharRolagem, voltarPara } from './rolagem.js';
 
 // `menu` diz em que grupo do menu a tela aparece. O ícone tem o mesmo nome da tela.
 const TELAS = {
@@ -18,6 +19,7 @@ const TELAS = {
   provas: { titulo: 'Provas', arquivo: 'provas', menu: 'banco' },
   arvore: { titulo: 'Matérias e assuntos', arquivo: 'arvore', menu: 'banco' },
   classificar: { titulo: 'Classificar', arquivo: 'classificar', menu: 'banco', conta: 'sem_materia' },
+  reportadas: { titulo: 'Questões reportadas', arquivo: 'reportadas', menu: 'banco', conta: 'reportadas', icone: 'reporte' },
   lixeira: { titulo: 'Lixeira', arquivo: 'lixeira', menu: 'geral', conta: 'lixeira' },
   preferencias: { titulo: 'Preferências', arquivo: 'preferencias', menu: 'geral' },
   questao: { titulo: 'Questão', arquivo: 'questao', dentroDe: 'provas' },
@@ -42,6 +44,7 @@ function lerEndereco() {
 
 async function navegar() {
   const minha = ++vez;
+  const rolagem = history.state?.rolagem; // ao voltar pelo navegador, a página fica onde estava
   const destino = lerEndereco();
   const tela = TELAS[destino.nome];
   // A tela pode pedir para ficar (a série do filtro avisa antes de encerrar, D13).
@@ -84,18 +87,26 @@ async function navegar() {
   trocar(raiz, pagina);
   raiz.removeAttribute('aria-busy');
   document.title = `${titulo} · ${NOME}`;
+  raiz.style.minHeight = '';
   window.scrollTo(0, 0);
   if (atual?.aoMostrar) atual.aoMostrar();
   else if (minha > 1) { // na abertura, o foco fica no começo, antes do atalho para o conteúdo
     const cabeca = raiz.querySelector('h1');
     if (cabeca) { cabeca.tabIndex = -1; cabeca.focus({ preventScroll: true }); }
   }
+  if (rolagem?.y) voltarPara(rolagem, () => minha === vez);
   atualizarContas();
+  if (minha === 1) setTimeout(adiantarTelas, 400);
+}
+
+/** Com a primeira tela já à vista, carrega o código das outras: abrir cada uma não espera mais por ele. */
+function adiantarTelas() {
+  for (const { arquivo } of Object.values(TELAS)) import(`./telas/${arquivo}.js`).catch(() => {});
 }
 
 function desenharMenu() {
   const item = ([nome, t]) => h('li', h('a', { href: `#/${nome}`, 'data-item': nome },
-    icone(nome), h('span.nome-do-item', t.titulo), t.conta && h('span.conta', { 'data-conta': t.conta, hidden: true })));
+    icone(t.icone ?? nome), h('span.nome-do-item', t.titulo), t.conta && h('span.conta', { 'data-conta': t.conta, hidden: true })));
   const grupos = [['estudar', ''], ['banco', 'Banco de questões'], ['geral', '']];
   trocar(document.getElementById('menu-itens'), grupos.map(([grupo, titulo]) => h('li.grupo-do-menu', { classe: `do-${grupo}` },
     titulo && h('p.titulo-do-grupo', { id: `menu-${grupo}` }, titulo),
@@ -140,9 +151,20 @@ document.addEventListener('keydown', (e) => {
   const digitando = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
   if (e.key === '?' && !digitando && !document.querySelector('dialog[open]')) { e.preventDefault(); mostrarAtalhos(); }
 });
+// Os menus "Mais" fecham com um clique fora deles ou com Esc.
+const menusAbertos = () => [...document.querySelectorAll('details.mais-acoes[open]')];
+document.addEventListener('pointerdown', (e) => { for (const m of menusAbertos()) if (!m.contains(e.target)) m.open = false; });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  const [aberto] = menusAbertos();
+  if (!aberto) return;
+  aberto.open = false;
+  aberto.querySelector('summary').focus();
+  e.stopPropagation();
+}, true);
 document.getElementById('pular').addEventListener('click', (e) => { e.preventDefault(); raiz.focus(); });
 
-function mostrarAtalhos() {
+export function mostrarAtalhos() {
   const nomes = { arrowup: '↑', arrowdown: '↓', enter: 'Enter', delete: 'Delete' };
   const escrever = (t) => t.split('+').map((p) => nomes[p.toLowerCase()] ?? (p.length > 1 ? p[0].toUpperCase() + p.slice(1) : p.toUpperCase())).join(' + ');
   const desta = atalhosDaTela().filter((a) => a.nome);
@@ -159,6 +181,7 @@ function mostrarAtalhos() {
 export const recarregar = () => navegar();
 
 window.addEventListener('hashchange', navegar);
+acompanharRolagem(() => raiz.firstElementChild?.dataset.tela === lerEndereco().nome && !raiz.hasAttribute('aria-busy'));
 window.addEventListener('beforeunload', (e) => {
   if (atual?.naoSalvo?.()) e.preventDefault();
   else atual?.sair?.();

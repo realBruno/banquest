@@ -23,12 +23,11 @@ const ROTULOS = {
   escolaridades: 'Escolaridade', formacoes: 'Formação', regioes: 'Região', grupos: 'Favoritas', termos: 'Enunciado',
 };
 const ORDEM_DOS_ATIVOS = ['nos', 'bancas', 'orgaos', 'cargos', 'anos', 'carreiras', 'escolaridades', 'formacoes', 'regioes', 'grupos', 'termos',
-  'tipos', 'respostas', 'dificuldades', 'solucoes', 'excluir', 'somente'];
+  'tipos', 'respostas', 'solucoes', 'excluir', 'somente'];
 const HISTORICO = { acertadas: 'Sem as acertadas', erradas: 'Sem as erradas', resolvidas: 'Sem as resolvidas', nao_resolvidas: 'Sem as não resolvidas' };
 const AVANCADAS = {
   objetivas: [
     { titulo: 'Comentário da solução', chave: 'solucoes', valores: [['com', 'Com comentário'], ['sem', 'Sem comentário']] },
-    { titulo: 'Dificuldade', chave: 'dificuldades', valores: [[1, 'Muito fácil'], [2, 'Fácil'], [3, 'Média'], [4, 'Difícil'], [5, 'Muito difícil'], [0, 'Sem dificuldade']] },
     { titulo: 'Tipo', chave: 'tipos', valores: [['multipla', 'Múltipla escolha'], ['certo_errado', 'Certo ou errado']] },
     { titulo: 'Gabarito das de certo ou errado', chave: 'respostas', valores: [['C', 'Gabarito certo'], ['E', 'Gabarito errado']] },
     { titulo: 'Seu histórico', chave: 'excluir', valores: Object.entries(HISTORICO) },
@@ -43,6 +42,7 @@ const AVANCADAS = {
 AVANCADAS.proprias = AVANCADAS.objetivas.map((g) => ({ ...g, valores: g.valores.filter(([v]) => v !== 'proprias') }));
 const MINIMO_NA_PESQUISA = 3;
 const GUARDADO = 'filtro.criterios';
+const DIMENSAO_ABERTA = 'filtro.dimensao';
 
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const contarAtivos = (c) => Object.entries(c).reduce((s, [k, v]) => s + (k === 'formato' ? 0 : v.length), 0);
@@ -50,8 +50,8 @@ const hoje = () => new Date().toLocaleDateString('pt-BR');
 
 export async function abrir(raiz, endereco) {
   const consulta = endereco.consulta;
-  const [{ nos, ordem }, { valores: gruposDeFavoritas }] = await Promise.all([
-    api('GET', '/api/arvore'), api('GET', '/api/filtro/valores?dimensao=grupos'),
+  const [{ nos, ordem }, { valores: gruposDeFavoritas }, pasta] = await Promise.all([
+    api('GET', '/api/arvore'), api('GET', '/api/filtro/valores?dimensao=grupos'), campoDePasta(),
   ]);
   const mapa = new Mapa(nos, ordem);
   let criterios = { formato: 'objetivas' };
@@ -69,8 +69,10 @@ export async function abrir(raiz, endereco) {
     try { criterios = JSON.parse(sessionStorage.getItem(GUARDADO)) || criterios; } catch { /* começa limpo */ }
   }
   if (!FORMATOS.some(([f]) => f === criterios.formato)) criterios = { formato: 'objetivas' };
+  delete criterios.dificuldades; // o filtro de dificuldade saiu; os cadernos antigos com ele continuam abrindo
 
-  let aberta = 'nos';
+  let aberta = sessionStorage.getItem(DIMENSAO_ABERTA);
+  if (!DIMENSOES.some(([c]) => c === aberta) || (aberta === 'avancadas' && !contarAtivos(criterios))) aberta = 'nos';
   let usadas = []; // questões já postas em cadernos desta série (D13)
   let numeroDaSerie = 0;
   let quantidades = null; // { organizacao, escolha, linhas, total }
@@ -143,13 +145,10 @@ export async function abrir(raiz, endereco) {
   // Enquanto recalcula, o número que está na tela é o anterior: fica marcado como desatualizado (regras-gerais.md, critério 7).
   const recalculando = h('span.recalculando', { hidden: true, 'data-recalculando': '' }, 'Desatualizado. Recalculando…');
   const editarBotao = botao('Editar quantidades', () => abrirQuantidades());
-  const dificuldadeBotao = botao('Calcular dificuldade', () => calcularDificuldade());
-  const dificuldade = h('div.dificuldade', { role: 'status' });
   const quantidadesAplicadas = h('p', { hidden: true });
 
   // Geração
   const nome = h('input', { type: 'text', maxlength: 120, value: `Caderno de ${hoje()}`, autocomplete: 'off' });
-  const pasta = await campoDePasta();
   const serie = h('input', { type: 'checkbox', onchange: () => trocarSerie() });
   const porCaderno = h('input', { type: 'number', min: 1, step: 1, value: 20, inputmode: 'numeric' });
   const campoPorCaderno = campo('Questões por caderno', porCaderno, { apoio: 'Cada clique em gerar cria um caderno desse tamanho, sem repetir questões.' });
@@ -170,6 +169,7 @@ export async function abrir(raiz, endereco) {
     pedir: (p) => api('POST', '/api/filtro/previa', { criterios, sem: usadas, ...p }, { quieto: true }),
     aoContar: (r) => escreverTotal(r),
     aoTrocar: () => usarAtalhos(atalhos()),
+    lembrarEm: () => `filtro:${JSON.stringify(criterios)}`,
   });
 
   const ativos = () => contarAtivos(criterios);
@@ -203,7 +203,6 @@ export async function abrir(raiz, endereco) {
       quantidades = null;
       avisar('Os filtros mudaram: as quantidades por matéria voltaram ao total.', { daTela: true });
     }
-    dificuldade.replaceChildren();
     if (!ativos() && aberta === 'avancadas') aberta = 'nos';
     desenharDimensoes();
     if (desenharValores) desenharValoresDaDimensao(false);
@@ -221,7 +220,7 @@ export async function abrir(raiz, endereco) {
     for (const n of [total, totalCurto, contaDaEtapa]) n.classList.add('desatualizado');
     try {
       if (comPrevia() && !editando) {
-        await previa.abrir(0);
+        await previa.retomar(); // a questão em que parou com estes mesmos filtros
       } else {
         const r = await api('POST', '/api/filtro/previa', { criterios, sem: usadas }, { quieto: true });
         if (minha === vezDaContagem) escreverTotal(r);
@@ -246,8 +245,6 @@ export async function abrir(raiz, endereco) {
     contaDaEtapa.textContent = numero(n);
     recolher.hidden = !n || !ativos();
     editarBotao.disabled = !n || serie.checked;
-    dificuldadeBotao.disabled = !n;
-    dificuldadeBotao.hidden = criterios.formato === 'discursivas';
     const podeGerar = n > 0 && (ativos() > 0 || criterios.formato === 'proprias');
     gerarBotao.disabled = !podeGerar;
     simuladoBotao.disabled = !podeGerar || serie.checked;
@@ -256,7 +253,7 @@ export async function abrir(raiz, endereco) {
     if (editandoCaderno) contarMudancaNoCaderno();
     motivoDeNaoGerar.textContent = !n ? 'Não há questões para o caderno.' : podeGerar ? '' : 'Escolha ao menos um filtro para gerar o caderno.';
     if (!editando) {
-      if (!n) { previa.limpar(); trocar(areaDeBaixo, semResultado); } else if (!comPrevia()) { previa.limpar(); trocar(areaDeBaixo, comoComecar); } else if (!areaDeBaixo.contains(previa.raiz)) trocar(areaDeBaixo, h('div.folha', previa.raiz));
+      if (!n) { previa.limpar(); trocar(areaDeBaixo, semResultado); } else if (!comPrevia()) { previa.limpar(); trocar(areaDeBaixo, comoComecar); } else if (!areaDeBaixo.contains(previa.raiz)) trocar(areaDeBaixo, previa.raiz);
     }
     escreverQuantidades();
   }
@@ -267,12 +264,12 @@ export async function abrir(raiz, endereco) {
     const semAvancadas = !ativos();
     trocar(listaDeDimensoes, DIMENSOES.map(([chave, rotulo]) => {
       const quantos = chave === 'orgaos' ? lista('orgaos').length + lista('cargos').length
-        : chave === 'avancadas' ? ['tipos', 'respostas', 'dificuldades', 'solucoes', 'excluir', 'somente'].reduce((s, k) => s + lista(k).length, 0)
+        : chave === 'avancadas' ? ['tipos', 'respostas', 'solucoes', 'excluir', 'somente'].reduce((s, k) => s + lista(k).length, 0)
           : lista(chave).length;
       return h('li', h('button.botao.dimensao', {
         type: 'button', 'aria-pressed': String(aberta === chave), 'data-dimensao': chave,
         disabled: chave === 'avancadas' && semAvancadas,
-        onclick: () => { aberta = chave; pesquisa = ''; desenharDimensoes(); desenharValoresDaDimensao(true); irParaEtapa('valores', true); },
+        onclick: () => { aberta = chave; sessionStorage.setItem(DIMENSAO_ABERTA, chave); pesquisa = ''; desenharDimensoes(); desenharValoresDaDimensao(true); irParaEtapa('valores', true); },
       }, h('span', rotulo), quantos ? h('span.conta', { 'aria-label': `${quantos} escolhidos` }, numero(quantos)) : null));
     }));
     avisoAvancadas.hidden = !semAvancadas;
@@ -463,38 +460,9 @@ export async function abrir(raiz, endereco) {
       }))) : h('p.apoio', 'Os termos buscados ficam aqui para usar de novo. Vários termos somam.'));
   }
 
-  let faixas = null; // quantas questões em cada faixa de dificuldade, com os outros filtros
-  let vezDasFaixas = 0;
-
   function desenharAvancadas() {
-    const grupo = (g) => {
-      if (g.chave !== 'dificuldades') {
-        return h('div.pilha.junta', g.valores.map(([v, rotulo]) => marcar(rotulo, { chave: g.chave, valor: v })));
-      }
-      // As provas oficiais não trazem faixa: uma faixa sem questões fica desligada, com o número à vista.
-      const semNenhuma = faixas && [1, 2, 3, 4, 5].every((f) => !faixas[f]);
-      return h('div.pilha.junta', { 'data-faixas': faixas ? '' : null },
-        semNenhuma && h('p.apoio', { 'data-sem-faixa': '' }, 'Nenhuma questão deste filtro tem faixa de dificuldade. As provas oficiais não trazem essa informação: a faixa é escolhida ao editar a questão.'),
-        g.valores.map(([v, rotulo]) => marcar(rotulo, {
-          chave: g.chave, valor: v,
-          apoio: faixas ? questoes(faixas[v]) : '',
-          desabilitado: faixas ? !faixas[v] && !ter(g.chave, v) : false,
-        })));
-    };
-    trocar(valores, h('div.pilha', AVANCADAS[criterios.formato].map((g) => h('fieldset.grupo-avancado', h('legend', g.titulo), grupo(g)))));
-    if (AVANCADAS[criterios.formato].some((g) => g.chave === 'dificuldades')) contarFaixas();
-  }
-
-  async function contarFaixas() {
-    const minha = ++vezDasFaixas;
-    const chaveAtual = JSON.stringify({ ...criterios, dificuldades: [] });
-    if (faixas?.chave === chaveAtual) return;
-    try {
-      const r = await api('POST', '/api/filtro/faixas', { criterios, sem: usadas }, { quieto: true });
-      if (minha !== vezDasFaixas) return;
-      faixas = { ...r, chave: chaveAtual };
-      if (aberta === 'avancadas') desenharAvancadas();
-    } catch (erro) { mostrarErro(erro); }
+    trocar(valores, h('div.pilha', AVANCADAS[criterios.formato].map((g) => h('fieldset.grupo-avancado', h('legend', g.titulo),
+      h('div.pilha.junta', g.valores.map(([v, rotulo]) => marcar(rotulo, { chave: g.chave, valor: v })))))));
   }
 
   // Filtros ativos
@@ -540,7 +508,7 @@ export async function abrir(raiz, endereco) {
   function trocarFormato(valor) {
     criterios.formato = valor;
     // As opções avançadas que não existem no novo formato saem.
-    for (const chave of ['tipos', 'respostas', 'dificuldades', 'solucoes', 'excluir', 'somente']) {
+    for (const chave of ['tipos', 'respostas', 'solucoes', 'excluir', 'somente']) {
       por(chave, lista(chave).filter((v) => AVANCADAS[valor].some((g) => g.chave === chave && g.valores.some(([x]) => igual(x, v)))));
     }
     if (valor === 'discursivas') por('nos', lista('nos').filter((id) => mapa.por.get(id)?.pai === null));
@@ -603,7 +571,7 @@ export async function abrir(raiz, endereco) {
     await caixa({ titulo: 'Filtros salvos', corpo: (fechar) => { fecharCaixa = fechar; return corpo; }, acoes: [{ texto: 'Fechar', valor: null }] });
   }
 
-  // Quantidades e dificuldade
+  // Quantidades
 
   function escreverQuantidades() {
     quantidadesAplicadas.hidden = !quantidades;
@@ -628,20 +596,6 @@ export async function abrir(raiz, endereco) {
         editarBotao.focus();
       },
     });
-  }
-
-  async function calcularDificuldade() {
-    const r = await tentar(() => api('POST', '/api/filtro/dificuldade', { criterios, sem: usadas }));
-    if (!r) return;
-    if (!r.com_faixa) {
-      trocar(dificuldade, h('p', `Nenhuma destas questões tem faixa de dificuldade. Você pode escolher a faixa ao editar a questão.`));
-      return;
-    }
-    const faixas = ['Muito fácil', 'Fácil', 'Média', 'Difícil', 'Muito difícil'];
-    const media = r.media.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-    const escala = h('ol.escala-de-dificuldade', { 'aria-hidden': 'true' }, faixas.map((f, i) => h('li', { classe: Math.round(r.media) === i + 1 ? 'nesta' : '' }, f)));
-    trocar(dificuldade, escala, h('p', h('strong', r.faixa), ` (média ${media} de 1 a 5), com ${questoes(r.com_faixa)} que têm faixa.`,
-      r.sem_faixa ? ` ${r.sem_faixa === 1 ? 'Uma questão sem faixa ficou' : `${numero(r.sem_faixa)} questões sem faixa ficaram`} de fora da média.` : ''));
   }
 
   // Geração
@@ -713,23 +667,22 @@ export async function abrir(raiz, endereco) {
       h('p', doCaderno && !editandoCaderno ? `Filtros copiados do caderno “${doCaderno.nome}”. O caderno gerado aqui é novo.` : 'Combine os critérios. Valores da mesma dimensão somam; dimensões diferentes restringem.')),
       h('div.linha', recolher, h('a.botao', { href: '#/busca' }, 'Buscar por trecho ou código'))),
     blocoDosFiltros,
-    h('div.duas-colunas.resumo-do-filtro',
-      h('section.folha.pilha', { 'aria-label': 'Resultado' }, h('div.linha', total, recalculando), quantidadesAplicadas,
-        h('div.linha', editarBotao, dificuldadeBotao), dificuldade),
+    h('section.folha.pilha.resumo-do-filtro', { 'aria-label': 'Resultado' },
+      h('div.linha.entre', h('div.linha', total, recalculando), editarBotao), quantidadesAplicadas,
       editandoCaderno
-        ? h('section.folha.pilha', { 'aria-label': 'Salvar no caderno' }, h('h2', 'Filtros do caderno'),
-          h('p', 'As questões que continuam mantêm as respostas. As que saem levam a resposta do caderno; o histórico fica.'),
-          mudancaNoCaderno, h('div.linha', salvarBotao, h('a.botao', { href: `#/caderno/${editandoCaderno.caderno}/configuracoes` }, 'Cancelar')))
-        : h('section.folha.pilha', { 'aria-label': 'Gerar caderno' }, h('h2', 'Gerar caderno'), campo('Nome do caderno', nome), pasta.campo,
-          h('label.opcao', serie, h('span', 'Em série', h('span.apoio.nivel', 'Fica nesta página e gera vários cadernos, sem repetir questões.'))),
-          campoPorCaderno, h('div.linha', gerarBotao, simuladoBotao), motivoDeNaoGerar)),
+        ? [h('p', 'As questões que continuam mantêm as respostas. As que saem levam a resposta do caderno; o histórico fica.'), mudancaNoCaderno,
+          h('div.linha', salvarBotao, h('a.botao', { href: `#/caderno/${editandoCaderno.caderno}/configuracoes` }, 'Cancelar'))]
+        : [h('div.linha.gerar-do-filtro', campo('Nome do caderno', nome), pasta.campo, h('div.linha', gerarBotao, simuladoBotao)),
+          h('label.opcao', serie, h('span', 'Em série: gera vários cadernos seguidos, sem repetir questões, e continua nesta página')),
+          campoPorCaderno, motivoDeNaoGerar]),
     areaDeBaixo, barraDasEtapas);
   irParaEtapa(consulta.get('etapa') && ETAPAS.some(([n]) => n === consulta.get('etapa')) ? consulta.get('etapa') : 'dimensao', false);
   desenharDimensoes();
   desenharAtivos();
   desenharValoresDaDimensao(false);
-  await recontar();
   usarAtalhos(atalhos());
+  // A página aparece logo; o total e a questão chegam em seguida.
+  await Promise.race([recontar(), new Promise((r) => { setTimeout(r, 150); })]);
 
   const emSerie = () => serie.checked && usadas.length > 0;
   return {

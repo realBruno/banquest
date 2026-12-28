@@ -250,18 +250,17 @@ def test_no_celular_a_navegacao_do_caderno_fica_ao_alcance_do_polegar(chrome, no
         expect(navegacao.get_by_role("button", name="Próxima não resolvida")).to_be_hidden()
         caixa = navegacao.bounding_box()
         assert caixa["y"] + caixa["height"] <= CELULAR["height"] + 1 and caixa["y"] > CELULAR["height"] * 0.7
-        mais = navegacao.get_by_role("button", name="Mais comandos")
-        expect(mais).to_have_attribute("aria-expanded", "false")
-        mais.click()
+        navegacao.locator(".saltos summary").click()
         expect(navegacao.get_by_role("button", name="Próxima não resolvida")).to_be_visible()
-        expect(navegacao.get_by_role("button", name="Menos comandos")).to_have_attribute("aria-expanded", "true")
+        tela.keyboard.press("Escape")
+        expect(navegacao.get_by_role("button", name="Próxima não resolvida")).to_be_hidden()
         navegacao.get_by_role("button", name="Próxima", exact=True).click()
         expect(tela.locator(".posicao").first).to_have_text("Questão 2 de 12")
-    with abrir_tela(chrome, no_ar) as tela:
+    with abrir_tela(chrome, no_ar) as tela:  # no computador, junto dos painéis e também presa embaixo
         tela.ir(f"caderno/{caderno}")
         tela.locator(".alternativa-resolver").first.wait_for()
-        expect(tela.locator(".navegacao-da-questao").get_by_role("button", name="Próxima não resolvida")).to_be_visible()
-        expect(tela.get_by_role("button", name="Mais comandos")).to_be_hidden()
+        paineis, navegacao = tela.locator(".paineis").bounding_box(), tela.locator(".navegacao-da-questao").bounding_box()
+        assert abs((paineis["y"] + paineis["height"] / 2) - (navegacao["y"] + navegacao["height"] / 2)) < 4
 
 
 @pytest.mark.parametrize("caminho, aviso", [("importar", "Esta tela é pequena para importar."),
