@@ -1010,12 +1010,15 @@ def _tampadas(blocos):
 def _altura_de_verdade(blocos):
     """A fonte de fórmulas (Cambria Math) diz ter a altura de quatro ou cinco linhas: a linha que tem um "√" ou um "⎯" parecia
     começar bem mais alto e ia parar antes das de cima. A altura passa a ser a das outras letras da linha ou, se a linha é toda
-    dessa fonte, a das letras do mesmo tamanho na página, a partir do ponto em que ela está escrita."""
-    def gigante(s):
-        return s["bbox"][3] - s["bbox"][1] > 2.5 * s["size"]
-
+    dessa fonte, a das letras do mesmo tamanho na página, a partir do ponto em que ela está escrita. O mesmo com a fonte que
+    diz ter as letras bem acima, ou bem abaixo, da linha em que as escreve."""
     def base(s):
         return s["origin"][1] if "origin" in s else s["chars"][0]["origin"][1]
+
+    def gigante(s):
+        y0, y1 = s["bbox"][1], s["bbox"][3]
+        longe = ("origin" in s or "chars" in s) and not y0 - 0.6 * s["size"] <= base(s) <= y1 + 0.6 * s["size"]
+        return longe or y1 - y0 > 2.5 * s["size"]
 
     linhas = [l for b in blocos for l in b.get("lines", []) if abs(l.get("dir", (1, 0))[1]) < 0.1]
     if not any(gigante(s) for l in linhas for s in l["spans"] if s.get("chars", True)):

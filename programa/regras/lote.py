@@ -333,10 +333,11 @@ def acrescentar(con, pasta, conteudo, nome, origem=""):
 
 
 def _assinatura(conteudo):
-    """O texto do PDF sem a marca do site: o mesmo arquivo baixado duas vezes tem a mesma assinatura."""
+    """O texto do PDF sem a marca do site: o mesmo arquivo baixado duas vezes tem a mesma assinatura. O texto é o que veio no
+    arquivo, e não o consertado: quando o conserto melhora, a prova que já está no programa continua a ser a mesma."""
     import hashlib
 
-    documento = leitor.abrir(conteudo)
+    documento = leitor.abrir(conteudo, como_veio=True)
     texto = re.sub(r"\s+", " ", leitor.sem_marca_do_site(_texto(documento))).strip()
     if len(texto) < 200:
         return None  # PDF só de imagem: não dá para comparar pelo texto

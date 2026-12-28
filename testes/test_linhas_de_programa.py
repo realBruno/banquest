@@ -83,6 +83,14 @@ def test_a_fonte_de_formulas_nao_muda_a_linha_de_lugar():
     assert altos == [91, 104, 117, 130] and blocos[0]["lines"][3]["bbox"][3] == 142
 
 
+def test_a_fonte_que_diz_ter_as_letras_bem_acima_nao_muda_a_linha_de_lugar():
+    """O travessão vem de uma fonte dessas: a pergunta 8 subia para o meio das alternativas da 7."""
+    travessao = {**_span(" – ", 126, x=110), "bbox": (110, 78, 125, 90)}
+    blocos = _bloco([_span("(D) o sino da torre.", 100)], [_span("(E) o farol.", 113)], [_span("8. O sineiro", 126), travessao, _span("o da vila", 126, x=125)])
+    pdf._altura_de_verdade(blocos)
+    assert [l["bbox"][1] for l in blocos[0]["lines"]] == [91, 104, 117]
+
+
 def test_linhas_apertadas_nao_estao_na_mesma_altura():
     linha = lambda y0, y1, x0=40: pdf.Linha(0, x0, y0, 300, y1, "a", "a", 10.0, False, 1)  # noqa: E731
     assert not cebraspe._mesma_altura(linha(425.7, 439.2), linha(438.0, 451.8))

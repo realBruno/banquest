@@ -259,6 +259,21 @@ def test_resposta_a_mostra():
     assert motivos(conferir(prova, linhas_da_prova(mudar=mudar))) == {n: {"resposta"} for n in (1, 2, 3)}
 
 
+def test_a_marca_em_branco_sobre_branco_nao_e_resposta_a_mostra():
+    """Nas provas antigas da FCC, a certa é impressa "(C))", com o segundo parêntese em branco: ninguém vê."""
+    def destaque(cor):
+        pagina = pymupdf.open().new_page()
+        for k, letra in enumerate("ABCDE"):
+            pagina.insert_text((43, 100 + 14 * k), f"({letra})", fontsize=10)
+            if letra == "C":
+                pagina.insert_text((43 + pymupdf.get_text_length("(C)", fontsize=10), 100 + 14 * k), ")", fontsize=10, color=cor)
+        papel = type("Papel", (), {"documento": [pagina], "regioes": lambda _, numero: [(0, pagina.rect)]})()
+        return conferencia._destaque(papel, 1)
+
+    assert len(set(destaque((1, 1, 1)).values())) == 1
+    assert [letra for letra, (cor, _) in destaque((1, 0, 0)).items() if cor] == ["C"]
+
+
 def test_a_mesma_questao_com_outra_resposta_em_outra_prova():
     um, outro = lida()["questoes"], lida()["questoes"]
     um, outro = ([{**q, "resposta": CERTAS[q["numero"] - 1]} for q in qs] for qs in (um, outro))

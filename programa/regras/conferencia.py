@@ -1708,7 +1708,8 @@ def _destaque(folhas, numero):
                 escrito = "".join(t["text"] for t in linha["spans"]).strip()
                 m = re.match(r"\(?([A-E])\)", escrito)
                 if m:
-                    t = linha["spans"][-1]
+                    # "(C))": o segundo parêntese, em branco sobre branco, é a marca que a FCC deixava na certa, e ninguém a vê.
+                    t = [s for s in linha["spans"] if s["color"] != 0xFFFFFF or s["text"].strip() != ")"][-1]
                     saida.setdefault(m[1], (t["color"], "bold" in t["font"].lower()))
     return saida
 

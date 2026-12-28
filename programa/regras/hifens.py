@@ -23,6 +23,11 @@ _COM_ESPACO = re.compile(r"(?<![^\W\d_])(?![IVXivx]+-)([^\W\d_]{2,})- (?!(?:ou|n
 _DEPOIS_DO_HIFEN = re.compile(r"(?:se|me|te|lhes?|l[oa]s?|feiras?)$", re.I)  # "refere-se", "quinta-feira"
 _VERBO_E_PRONOME = re.compile(r"[áéíóúâêô]-(l[oa]s?|se|me|te|nos|vos|lhes?)$", re.I)  # "vê-la", "dá-se"
 
+# "tor-nando-se": o primeiro hífen é da quebra de linha, e o segundo é do pronome. Em "dar-se-lhe" os dois são de pronome.
+_PRONOMES = "se|me|nos|vos|lhes?|[ao]s?|[ln][ao]s?"
+_COM_PRONOME = re.compile(rf"(?<![^\W\d_])(?<!-)([^\W\d_]{{2,}})-(?!(?:{_PRONOMES})-)([^\W\d_]{{2,}})-({_PRONOMES})(?!-)(?![^\W\d_])")
+MINIMO_COM_PRONOME = 20  # em quantas questões (ou vezes, com o banco à mão) aparece a palavra sem o pronome
+
 
 def _das_que_tem():
     global _lista
@@ -51,6 +56,11 @@ def juntar(textos, frequencia):
     """Os textos sem os hífens de quebra de linha. `frequencia(palavras)`: {palavra: em quantas questões do
     banco}, com as palavras sem acento e em minúsculas."""
     textos = [_SUBLINHADO_PARTIDO.sub("- ", t or "") for t in textos]
+    if any(_COM_PRONOME.search(t) for t in textos):
+        partidas = {chave(m[1] + m[2]) for t in textos for m in _COM_PRONOME.finditer(t) if m[2] == m[2].lower()}
+        pedacos = {chave(m[k]) for t in textos for m in _COM_PRONOME.finditer(t) for k in (1, 2)}
+        delas = frequencia(sorted(partidas | pedacos))
+        textos = [_COM_PRONOME.sub(lambda m: _com_pronome(m, lambda p: delas.get(chave(p), 0)), t) for t in textos]
     achados = set()
     for t in textos:
         achados |= pares(t)
@@ -69,6 +79,12 @@ def juntar(textos, frequencia):
     quebradas = {p for p in achados if quebrada(p)}
     textos = [_COM_ESPACO.sub(lambda m: _sem_o_espaco(m, quebradas), t) for t in textos]
     return [_COM_HIFEN.sub(lambda m: m[1] + m[2] if m[0].lower() in quebradas and m[2] == m[2].lower() else m[0], t) for t in textos]
+
+
+def _com_pronome(m, vezes):
+    """"tor-nando-se" vira "tornando-se", se a palavra existe e um dos pedaços quase não aparece sozinho. `vezes(palavra)`."""
+    inteira = vezes(m[1] + m[2]) if m[2] == m[2].lower() else 0
+    return f"{m[1]}{m[2]}-{m[3]}" if inteira >= MINIMO_COM_PRONOME and inteira > 3 * min(vezes(m[1]), vezes(m[2])) else m[0]
 
 
 def _sem_o_espaco(m, quebradas):
@@ -234,4 +250,7 @@ class Contas:
                 return m[1] + m[2]
             return f"{m[1]}-{m[2]}" if self._da_palavra(a, b) else m[0]
 
-        return _LIGADA.sub(ligada, _SOLTA.sub(solta, self.ligar(_MACIO.sub("", texto))))
+        def com_pronome(m):
+            return m[0] if fica and fica(m) else _com_pronome(m, lambda p: self.inteiras[p.lower()])
+
+        return _COM_PRONOME.sub(com_pronome, _LIGADA.sub(ligada, _SOLTA.sub(solta, self.ligar(_MACIO.sub("", texto)))))

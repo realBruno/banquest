@@ -398,3 +398,18 @@ def test_palavra_partida_por_um_espaco_se_junta(como_veio, certo):
                        "manhã": 900, "manhão": 0, "ti": 90, "mesmo": 900, "fio": 90, "fix": 90, "fi": 80, "tipo": 900, "tide": 30, "de": 900, "golfistas": 6}.items():  # fmt: skip
         c.somar(f"{palavra} " * n)
     assert c.ligar(como_veio) == certo == c.juntar(como_veio)
+
+
+def test_palavra_partida_com_pronome():
+    """"tor-nando-se": só o primeiro hífen é da quebra de linha."""
+    c = hifens.Contas()
+    for _ in range(30):
+        c.somar("o sineiro vai tornando a torre mais alta e verificou o sino")
+    c.somar("a clero escola")
+    assert c.juntar("O sino foi tor-nando-se rouco, e veri-ficou-se a corda.") == "O sino foi tornando-se rouco, e verificou-se a corda."
+    for fica in ("dar-se-lhe um sino", "SI-NEI-RO", "o es-cle-ro-se", "clero-esco-la", "tor-nando-Se", "ver-se-ia"):
+        assert c.juntar(fica) == fica
+    # A leitura de uma prova nova usa a mesma regra, com as palavras do banco.
+    vezes = {"tornando": 900, "tor": 3, "nando": 1}
+    assert hifens.juntar(["foi tor-nando-se rouco"], lambda palavras: {p: vezes.get(p, 0) for p in palavras}) == ["foi tornando-se rouco"]
+    assert hifens.juntar(["foi tor-nando-se rouco"], lambda palavras: dict.fromkeys(palavras, 0)) == ["foi tor-nando-se rouco"]

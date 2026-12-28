@@ -23,7 +23,7 @@ from collections import Counter
 
 import pymupdf
 
-from programa.regras import pdf
+from programa.regras import letras_trocadas, pdf
 from programa.regras.erros import Cancelada, ErroDeUso  # noqa: F401 (Cancelada: quem chama a leitura usa)
 
 LETRAS = "ABCDEF"
@@ -92,8 +92,9 @@ _NUMEROS = {"duas": 2, "dois": 2, "três": 3, "tres": 3, "quatro": 4, "cinco": 5
 # O arquivo
 
 
-def abrir(conteudo):
-    """O PDF aberto, ou o motivo de não abrir: danificado, protegido por senha, grande demais."""
+def abrir(conteudo, como_veio=False):
+    """O PDF aberto, ou o motivo de não abrir: danificado, protegido por senha, grande demais. `como_veio`: sem devolver as letras às
+    fontes que as perderam."""
     try:
         documento = pymupdf.open(stream=conteudo, filetype="pdf")
     except Exception:
@@ -119,7 +120,7 @@ def abrir(conteudo):
             fazer="Separe só as páginas da prova num arquivo menor.",
             codigo="pdf_grande",
         )
-    return desdobrar(documento)
+    return desdobrar(documento, como_veio)
 
 
 def _numeros_das_questoes(palavras, ate):
@@ -133,9 +134,11 @@ def _numeros_das_questoes(palavras, ate):
                   and (p[4].endswith(".") or any(abs(q[1] - p[1]) < 3 and 0 <= q[0] - p[2] < 4 for q in pontos)))  # fmt: skip
 
 
-def desdobrar(documento):
+def desdobrar(documento, como_veio=False):
     """O caderno impresso com duas páginas em cada folha deitada, na ordem de dobrar ao meio (16 e 1, 2 e 15, 14 e 3...), volta a ter
-    uma página por folha, na ordem de ler."""
+    uma página por folha, na ordem de ler. Antes, as fontes que perderam a tabela de letras a recebem de volta."""
+    if not como_veio:
+        documento = letras_trocadas.consertar(documento)
     if len(documento) < 2 or any(p.rect.width < 1000 or p.rect.width < 1.25 * p.rect.height for p in documento):
         return documento
     n, numeros = len(documento), {}
