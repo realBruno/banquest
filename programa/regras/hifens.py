@@ -16,9 +16,9 @@ MINIMO_CURTA = 200  # quando um dos pedaços é curto ("a-tividade") ou é prefi
 PREFIXOS = set("""infra contra extra auto anti micro macro inter sub sobre pre pos supra ultra semi multi mini mega
     super hiper hipo omni vaso vice ex co re pro neo pan circum bio socio eletro foto tele geo hidro termo radio psico neuro cardio
     imuno intra trans poli mono retro proto pseudo arqui ante mal bem alem aquem recem nao sem""".split())
-_COM_HIFEN = re.compile(r"(?<![^\W\d_])(?<!-)([^\W\d_]+)-([^\W\d_]+)(?!-)(?![^\W\d_])")
+_COM_HIFEN = re.compile(r"(?<![^\W\d_])(?<!-)(?![IVX]+-)([^\W\d_]+)-([^\W\d_]+)(?!-)(?![^\W\d_])")
 # "enquan- to": a linha acabou no hífen e o espaço sobrou. "pré- e pós-operatório" fica como está, e
-# "II- os documentos" também: ali o traço separa o número do item.
+# "II- os documentos" também: ali o traço separa o número do item. "I-v; II-f" (o item I é verdadeiro) nunca é quebra de linha.
 _COM_ESPACO = re.compile(r"(?<![^\W\d_])(?![IVXivx]+-)([^\W\d_]{2,})- (?!(?:ou|nem|para|como)\b)([^\W\d_]{2,})(?![^\W\d_])")
 _DEPOIS_DO_HIFEN = re.compile(r"(?:se|me|te|lhes?|l[oa]s?|feiras?)$", re.I)  # "refere-se", "quinta-feira"
 _VERBO_E_PRONOME = re.compile(r"[áéíóúâêô]-(l[oa]s?|se|me|te|nos|vos|lhes?)$", re.I)  # "vê-la", "dá-se"

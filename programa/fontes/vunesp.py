@@ -13,11 +13,12 @@ Quem lê as questões é o leitor geral (ver fontes/baixadas.py).
 
 import re
 from collections import Counter
+from functools import lru_cache
 
 from programa.regras.texto import chave, uma_linha
 
-# "1 - C", "12 ­ B" (com o hífen que o PDF esconde), "7 – N", "8 - ANULADA"
-_RESPOSTA = re.compile(r"(?<![\d.,/])0*(\d{1,3})\s*[-–—\u00ad\u2010-\u2012\u2212]+\s*(anulad[ao]|nula|an|[A-EN])(?![A-Za-zÀ-ú])", re.I)
+# "1 - C", "12 ­ B" (com o hífen que o PDF esconde), "7 – N", "8 - ANULADA", "28 - (*)" (a legenda diz: questão anulada)
+_RESPOSTA = re.compile(r"(?<![\d.,/])0*(\d{1,3})\s*[-–—\u00ad\u2010-\u2012\u2212]+\s*(anulad[ao]|nula|an|\(\*\)|[A-EN])(?![A-Za-zÀ-ú])", re.I)
 SEM_VERSAO = "a folha tem mais de uma versão, e a prova não diz qual é a dela"
 MINIMO = 10  # menos respostas que isto em sequência não é o gabarito de uma prova
 _NUMERO_DA_PROVA = re.compile(r"\b0*(\d{1,3})\s*[.ªº]\s*prova\b(?!s)", re.I)
@@ -82,8 +83,11 @@ def _numeros(titulo):
     return achados
 
 
+_DA_DIAGRAMACAO = re.compile(r"\(\((?:NG|CL)\)\)")  # "((NG))002. ESPECIALISTA((CL))": o comando do negrito que ficou à mostra no diário oficial
+
+
 def _linhas_do_titulo(texto):
-    linhas = [uma_linha(l) for l in _ligaduras(texto).splitlines()]
+    linhas = [uma_linha(l) for l in _DA_DIAGRAMACAO.sub("", _ligaduras(texto)).splitlines()]
     return [l for l in linhas if len(re.findall(r"[^\W\d_]", l)) >= 3]
 
 
@@ -313,6 +317,17 @@ def _folha_de_um_cargo(versoes, cargos):
     return any(n and n <= edital for n in (palavras(c) for c in cargos if c))
 
 
+def codigos_do_cargo(nome):
+    """["6010"] em "Pesquisador Assistente - CETAC (CÓD. 6010)": é o que separa os cargos de mesmo nome."""
+    return sorted(set(re.findall(r"\bc[óo]d(?:igo)?\.?\s*:?\s*(\d{4})\b", nome, re.I)))
+
+
+def _escrito_igual(titulo, cargos):
+    """O cargo está no título letra por letra, só com espaços a mais: "012. DI RETOR DE I MAGENS/ TV"."""
+    letras = {_so_letras(c) for c in cargos if c} - {""}
+    return any(_so_letras(re.sub(r"^\W*\d{1,3}\s*[.–-]\s*", "", j)) in letras for j in _janelas(titulo))
+
+
 def _pelo_cargo(versoes, capa, cargos, codigos, sozinha):
     """As versões da folha que são deste cargo (mais de uma quando há versões, ou folha preliminar e definitiva)."""
     pelo_codigo = [v for v in versoes if codigos & set(v.get("codigos", ()))]
@@ -329,6 +344,8 @@ def _pelo_cargo(versoes, capa, cargos, codigos, sozinha):
         do_cargo = [l for l in v["titulo"] if palavras(l)][-4:]  # o cargo é a última coisa antes das respostas; o edital que abre a folha cita vários
         if nota >= 0.8 and any(semelhanca(n, palavras(" ".join(do_cargo[-t:]))) >= nota for n in nomes for t in range(1, len(do_cargo) + 1)):
             nota += 0.01
+        elif nota < 0.8 and _escrito_igual(v["titulo"], (capa.get("cargo"), *cargos)):
+            nota = 0.95
         if {capa.get("numero"), capa.get("opcao")} & set(v["numeros"]) and any(re.match(r"\W*especialidade\b", chave(l)) and palavras(l) and palavras(l) <= nomes[0] for l in v["titulo"] if nomes):
             nota = max(nota, 0.9)  # "ESPECIALIDADE: BIÓLOGO (OPÇÃO: 002)": o cargo só está no alto da folha
         notas.append((nota, v))
@@ -402,16 +419,28 @@ def _maiusculas(nome):
     return " ".join(p if p in ("de", "da", "do", "das", "dos", "e") else p[:1].upper() + p[1:] for p in nome.lower().split())
 
 
-def com_acento(pedacos, textos):
-    """"sao-joao-da-boa-vista" → "São João da Boa Vista", procurando nos `textos` (capas, folhas, nomes de pasta) como
-    o lugar se escreve; sem achar, só com as maiúsculas."""
+_pedacos_do_texto = lru_cache(maxsize=None)(_em_pedacos)
+
+
+@lru_cache(maxsize=None)
+def _escritas(pedacos, textos):
+    """Como os `textos` escrevem o lugar. São milhares: só se olha de perto o que tem os mesmos pedaços, e uma vez por lugar."""
     quantas = pedacos.count("-") + 1
     achadas = Counter()
     molde = re.compile(r"[-\s]+".join(r"[^\W\d_]{%d}" % len(p) for p in pedacos.split("-")))
     for texto in textos:
+        if pedacos not in _pedacos_do_texto(texto):
+            continue
         for m in molde.finditer(texto):
             if _em_pedacos(m[0]) == pedacos and len(m[0].split()) <= quantas:
                 achadas[_maiusculas(re.sub(r"[-\s]+", " ", m[0]))] += 1
+    return achadas
+
+
+def com_acento(pedacos, textos):
+    """"sao-joao-da-boa-vista" → "São João da Boa Vista", procurando nos `textos` (capas, folhas, nomes de pasta) como
+    o lugar se escreve; sem achar, só com as maiúsculas."""
+    achadas = _escritas(pedacos, tuple(textos))
     if pedacos in _LUGARES:
         return _LUGARES[pedacos]
     com = [n for n, _ in achadas.most_common() if not n.isascii()]
@@ -476,7 +505,8 @@ def orgao(nome, conhecido, textos=()):
             return sigla, por_extenso
     lugar = _LUGAR.search(_em_pedacos(s))
     if lugar:
-        onde = com_acento(lugar[2], [*([s] if not s.isascii() else ()), *textos]) + (f"/{lugar[3].upper()}" if lugar[3] else "")
+        proprio = com_acento(lugar[2], [s]) if not s.isascii() else ""  # a pasta já diz com acento
+        onde = (proprio if not proprio.isascii() else com_acento(lugar[2], textos)) + (f"/{lugar[3].upper()}" if lugar[3] else "")
         return (f"Pref. {onde}", f"Prefeitura de {onde}") if lugar[1].startswith("pref") else (f"Câmara {onde}", f"Câmara Municipal de {onde}")
     m = re.fullmatch(r"([a-z]{2,5})-([a-z]{2}|\d{1,2})", s)
     achado = conhecido(f"{m[1].upper()}/{m[2].upper()}".replace("/", " " if m[2].isdigit() else "/") if m else s)
@@ -510,6 +540,7 @@ def do_mesmo_concurso(ficha):
 
 
 _MACIO = re.compile("(?<=[^\\W\\d_])\u00ad\\s?(?=[^\\W\\d_])")  # o hífen que só aparece na quebra da linha
+_MACIO_REPETIDO = re.compile("(?<=[^\\W\\d_])\u00ad\\s?-(?=[^\\W\\d_])")  # "pré\u00ad/-escolas": o hífen da palavra, repetido na outra linha
 
 
 _CONTROLE = re.compile("[\x00-\x08\x0b-\x1f\u00ad]")  # a marca invisível que vem depois do "•", e o hífen que sobrou
@@ -534,23 +565,55 @@ def _sem_titulos(texto, onde):
     return texto
 
 
+# "*Nobel da Paz* O Nobel da Paz é um dos prêmios...": o título do texto, que tinha uma linha só para ele.
+_TITULO_DO_TEXTO = re.compile(r"\A((?:(?:Leia|Considere)[^\n]*\n)?(\*{1,2})[^*\n]{3,90}(?<![,;:(\s])\2) (?=[“\"'(–—]?[A-ZÀ-Ý][^\n]{60})")
+
+
+def _titulo_na_linha_dele(texto, palavras=1):
+    m = _TITULO_DO_TEXTO.match(texto or "")
+    return f"{m[1]}\n{texto[m.end() :]}" if m and len(m[1].split()) >= palavras else texto
+
+
+# "transformaram-/-se", o hífen repetido na outra linha; e "Auto-/Forma", que ficou com um espaço.
+_HIFEN_NA_QUEBRA = re.compile(r"(?<=[^\W\d_])-[ \n]-(?=[^\W\d_])|(?<=[a-zà-ÿ]{3})-[ \n](?=[A-ZÀ-Ý][a-zà-ÿ]{2})")
+
+
+def _titulo_da_secao(texto):
+    """"ConheCimentos espeCífiCos": o título em versalete, que o PDF escreve com as letras misturadas."""
+    return texto.capitalize() if texto and re.search(r"[a-zà-ÿ][A-ZÀ-Ý]", texto) else texto
+
+
+# "ABCD/011-Sineiro 12/7/2007 10:20:40": o carimbo da impressão, no pé da folha.
+_CARIMBO = re.compile(r"\s*(?:\b[A-Z]{4}/\d{2,3}-\S+\s+)?\b\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}:\d{2}(?:\s+\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}:\d{2})*")
+
+
+_MARCA_SOZINHA = re.compile(r"(?:(?<=\n)|\A)[ \t]*\*{1,4}[ \t]*(?:\n|\Z)")  # o negrito de uma linha em branco: "constituição de renda\n**"
+
+
 def limpar(lida):
     """O que o PDF da Vunesp estraga nas questões: as letras ("Especíﬁ cos", "denun\u00ad ciando"), o título da matéria
     seguinte no fim da alternativa, e o comando das próximas questões ("... responda às questões de números 26 a 28")."""
 
     def certo(texto):
-        return _CONTROLE.sub("", _MACIO.sub("", _ligaduras(texto))) if texto else texto
+        texto = _CONTROLE.sub("", _MACIO.sub("", _MACIO_REPETIDO.sub("-", _ligaduras(texto)))) if texto else texto
+        texto = _CARIMBO.sub("", _HIFEN_NA_QUEBRA.sub("-", texto)).strip() if texto else texto
+        if texto and len(_MARCA_SOZINHA.findall(texto)) == 1:  # com mais de uma, é o desenho que um programa imprime
+            texto = _MARCA_SOZINHA.sub("", texto).strip() or texto
+        return texto
 
     def sem_rascunho(texto):  # o papel de rascunho no meio da coluna
         return _RASCUNHO.sub("", texto).strip() or texto
 
     for q in lida["questoes"]:
+        if q.get("secao"):
+            q["secao"] = _titulo_da_secao(q["secao"])
         q["enunciado"] = _RODAPE_NO_COMECO.sub("", _sem_titulos(sem_rascunho(certo(q["enunciado"])), _TITULOS_NO_COMECO))
         q["alternativas"] = [_sem_titulos(sem_rascunho(certo(a)), _TITULOS_NO_FIM) for a in q["alternativas"]]
         if q["alternativas"] and (m := _COMANDO.search(q["alternativas"][-1])) and int(m[1]) > q["numero"] and m.start() > 0:
             q["alternativas"][-1] = _sem_titulos(q["alternativas"][-1][: m.start()], _TITULOS_NO_FIM)
+        q["enunciado"] = re.sub(rf"\A0*{q.get('numero')}\.\s+(?=[A-ZÀ-Ý“\"*])", "", _titulo_na_linha_dele(q["enunciado"], 4))
     for t in lida["textos"].values():
-        t["conteudo"] = certo(t["conteudo"])
+        t["conteudo"] = _titulo_na_linha_dele(certo(t["conteudo"]))
     return lida
 
 

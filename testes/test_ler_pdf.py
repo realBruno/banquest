@@ -4,6 +4,7 @@ Critérios de importar.md cobertos aqui, na parte da leitura: 1, 2, 3, 4, 5 e 6.
 """
 
 import json
+import re
 
 import pymupdf
 import pytest
@@ -938,6 +939,42 @@ def test_risco_entre_dois_pedacos_da_linha_vira_lacuna():
     assert "O sino é de _____ polido" in texto and "e a torre alta é de _____." in texto
 
 
+def test_lacuna_no_alto_da_pagina_e_com_a_linha_de_baixo_encostada():
+    """O traço comprido das primeiras linhas parecia enfeite do cabeçalho; e a linha de baixo, encostada nele, fazia dele um sublinhado."""
+    doc = pymupdf.open()
+    for n in range(4):
+        pagina = doc.new_page(width=595, height=842)
+        for k in range(12):
+            pagina.insert_text((43, 200 + 14 * k), f"O sineiro {'abcdefghijkl'[k]} da torre {'nsol'[n]} toca o sino de bronze todas as manhãs.", fontsize=10)
+        if n == 1:
+            fim = 43 + pymupdf.get_text_length("O sineiro da vila ", fontsize=10)
+            pagina.insert_text((43, 40), "O sineiro da vila ", fontsize=10)
+            pagina.insert_text((fim + 82, 40), "a corda do sino, sem pressa nenhuma.", fontsize=10)
+            pagina.draw_line((fim, 41), (fim + 80, 41), width=0.5)
+            pagina.insert_text((43, 49), "Os pombos da praça olham para cima e esperam o meio-dia chegar.", fontsize=10)
+    texto = "\n".join(i.texto for i in pdf.ler(doc).itens if not i.figura)
+    assert "O sineiro da vila _____ a corda do sino" in texto
+
+
+def test_marca_de_recuo_depois_do_ponto_da_lista():
+    """ "• \\x07_____ no sino": a marca, que ninguém vê, parecia uma letra em cima do risco, e a questão, ilegível."""
+    def pedaco(texto):
+        return {"text": texto, "chars": [{"c": c, "bbox": (60 + 5 * k, 189, 65 + 5 * k, 202)} for k, c in enumerate(texto)]}
+
+    limpos = pdf._sem_a_marca_de_recuo([pedaco("\u2022 "), pedaco("\x07"), pedaco(" no sino")])
+    assert [s["text"] for s in limpos] == ["\u2022 ", " no sino"]
+    assert [s["text"] for s in pdf._sem_a_marca_de_recuo([pedaco("\x07\x12\x05")])] == ["\x07\x12\x05"]  # aí ela é uma letra trocada
+    letras = pdf._letras_da_pagina([{"lines": [{"spans": [pedaco("\x07"), pedaco("e")]}]}], [])
+    assert len(letras) == 1
+
+
+def test_lacuna_no_comeco_do_enunciado():
+    from programa.regras import leitor
+
+    assert leitor._limpar_marcas("_____ no sino mora um pombo") == "_____ no sino mora um pombo"
+    assert leitor._limpar_marcas("**** O sino") == "O sino" and leitor._limpar_marcas("QUESTÃO"[7:] + "______") == ""
+
+
 def test_fracao_sublinhado_e_tabela_nao_viram_lacuna():
     def escrever(pagina):
         a = pymupdf.get_text_length("O sino pesa ", fontsize=10)
@@ -1332,3 +1369,121 @@ def test_letras_espacadas_se_juntam_e_a_linha_apertada_fica_com_os_espacos(tmp_p
         linhas = " / ".join("".join(s["text"] for s in l["spans"]) for b in blocos for l in b["lines"])
     assert "Uma das novidades da nuvem é o caráter livre e a chuva" in linhas
     assert "inarredáveis" in linhas and "como consequências" in linhas and "da nuvem" in linhas
+
+
+def test_hifen_impresso_nas_duas_linhas():
+    def linha(y, texto):
+        return pdf.Linha(1, 60, y, 300, y + 10, texto, texto, 10, False)
+
+    assert pdf.juntar_linhas([linha(100, "O sineiro contrapõe-"), linha(111, "-se ao prefeito da vila.")]) == "O sineiro contrapõe-se ao prefeito da vila."
+
+
+def test_duas_lacunas_seguidas_ficam_duas():
+    documento = pymupdf.open()
+    pagina = documento.new_page(width=595, height=842)
+    pagina.insert_text((60, 100), "O sineiro da vila sobe a torre. Ainda", fontsize=10)
+    pagina.insert_text((220, 112), "sinos em relação ao vento", fontsize=10)
+    for x0, x1 in ((60, 130), (142, 216)):  # nenhuma palavra encosta no primeiro risco
+        pagina.draw_line((x0, 113), (x1, 113), width=0.5)
+    lidas = " ".join(i.simples for i in pdf.ler(pymupdf.open(stream=documento.tobytes(), filetype="pdf")).itens)
+    assert "Ainda _____ _____ sinos em relação ao vento" in re.sub(r"\s+", " ", lidas)
+
+
+def test_dois_riscos_sobre_os_mesmos_espacos_sao_duas_lacunas():
+    riscos = [pymupdf.Rect(60, 100, 90, 100), pymupdf.Rect(20, 100, 50, 100), pymupdf.Rect(20, 100.2, 50, 100.2)]
+    assert [r.x0 for r in pdf._um_ao_lado_do_outro(riscos)] == [20, 60]
+
+
+def test_espaco_que_vem_junto_do_expoente_fica():
+    documento = pymupdf.open()
+    documento.new_page(width=595, height=842).insert_htmlbox((60, 90, 400, 130), "<p style='font-size:12px'>O tanque de 50 m<sup>3 </sup>é da vila, e o de 9 m<sup>3 </sup>.</p>")
+    lidas = " ".join(i.simples for i in pdf.ler(pymupdf.open(stream=documento.tobytes(), filetype="pdf")).itens)
+    assert "50 m³ é da vila" in lidas and "³ ." not in lidas
+
+
+def test_nome_na_beira_do_desenho_aparece_inteiro():
+    """"110 VAC" começa fora do circuito e acaba em cima do fio: a figura cresce até ele; uma frase inteira ao lado, não."""
+    circuito = pymupdf.Rect(100, 50, 220, 150)
+    nome, frase, letra = pymupdf.Rect(88, 95, 118, 103), pymupdf.Rect(40, 100, 200, 110), pymupdf.Rect(89, 60, 97, 70)
+    assert pdf._com_os_nomes_da_beira(circuito, [nome, frase]) == pymupdf.Rect(88, 50, 220, 150)
+    assert pdf._com_os_nomes_da_beira(circuito, [frase]) == circuito
+    assert pdf._com_os_nomes_da_beira(circuito, [nome, letra]) == circuito  # pegaria o "(A)" que está ao lado
+    eixo = pymupdf.Rect(85, 44, 106, 53)  # "e (m)", na ponta do eixo do gráfico
+    assert pdf._com_os_nomes_da_beira(circuito, [eixo, frase], [(eixo, False), (frase, False)]) == pymupdf.Rect(85, 44, 220, 150)
+    assert pdf._com_os_nomes_da_beira(circuito, [eixo, letra], [(eixo, False)]) == circuito
+    origem, numero = pymupdf.Rect(130, 146, 136, 158), pymupdf.Rect(97, 146, 104, 158)  # o "0" embaixo do eixo, e o "7" ao lado do desenho
+    assert pdf._com_os_nomes_da_beira(circuito, [origem], [(origem, True)]) == pymupdf.Rect(100, 50, 220, 158)
+    assert pdf._com_os_nomes_da_beira(circuito, [numero], [(numero, True)]) == circuito
+
+
+def test_codigo_da_prova_acima_da_faixa_do_rodape(tmp_path):
+    """O código fica a 715 pontos, longe do pé da folha, e muda com a matéria. O enunciado que se repete no pé de duas páginas fica."""
+    doc = pymupdf.open()
+    for n, codigo in enumerate(("VILA/Sineiro/Port", "VILA/Sineiro/Port", "VILA/Sineiro/Port/Mat", "VILA/Sineiro/Mat", "VILA/Sineiro/Mat")):
+        pagina = doc.new_page(width=595, height=842)
+        for k in range(20):
+            pagina.insert_text((60, 90 + 28 * k), f"Frase {'abcdefghijklmnopqrst'[k]} da folha {'cinco dedos da mao'.split()[n % 4]} sobre o sino da vila antiga", fontsize=10)
+        pagina.insert_text((60 if n % 2 else 480, 715), codigo, fontsize=8)
+        pagina.insert_text((520 if n % 2 else 60, 715), str(n + 2), fontsize=8)
+        pagina.insert_text((450, 730), f"18/4/2008 10:25:{20 + n}", fontsize=6)
+        pagina.insert_text((60, 730), f"017_VilaSineiro_Sinos{n + 1} {n + 1}", fontsize=6)
+        if n in (1, 3):
+            pagina.insert_text((60, 795), "Considere os sinos abaixo:", fontsize=10)
+    lida = pdf.ler(doc)
+    textos = [i.simples for i in lida.itens if not i.figura]
+    assert not [t for t in textos if "VILA" in t or "10:25" in t or "017_" in t or t.strip().isdigit()]
+    assert sum("Considere os sinos" in t for t in textos) == 2
+    assert sum("Frase" in t for t in textos) == 100
+
+
+def _escrever_com_riscos(pagina, x, y, altura=7, letras=1):
+    """Letras que o PDF traz como desenhos, com curvas, e não como texto."""
+    for k in range(letras):
+        pagina.draw_circle((x + 2.5 + 6 * k, y + altura / 2), min(altura / 2, 2.5), color=None, fill=(0, 0, 0))
+        pagina.draw_rect(pymupdf.Rect(x + 2 + 6 * k, y, x + 3 + 6 * k, y + altura), color=None, fill=(0, 0, 0))
+
+
+def _caixa_com_medidas():
+    documento = pymupdf.open()
+    pagina = documento.new_page(width=595, height=842)
+    pagina.insert_text((50, 100), "O reservatório do sino da vila tem as medidas da figura.", fontsize=10)
+    for r in ((100, 140, 200, 200), (110, 150, 190, 190), (120, 160, 180, 180)):
+        pagina.draw_rect(pymupdf.Rect(r), color=(0, 0, 0))
+    return documento, pagina
+
+
+def test_medidas_desenhadas_em_volta_da_figura_entram_nela():
+    """O "1" encosta na caixa e o "m" fica um pouco adiante: a figura saía com a medida cortada."""
+    documento, pagina = _caixa_com_medidas()
+    _escrever_com_riscos(pagina, 202, 165)  # "1"
+    _escrever_com_riscos(pagina, 212, 165)  # "m"
+    _escrever_com_riscos(pagina, 140, 206, letras=2)  # "4 m", embaixo
+    _escrever_com_riscos(pagina, 88, 130)  # "A", no canto
+    _escrever_com_riscos(pagina, 300, 165)  # longe: não é da figura
+    pagina.insert_text((50, 225), "Quantos litros cabem no reservatório do sino da vila?", fontsize=10)
+    figura = next(i for i in _linhas(documento) if i.figura)
+    assert (round(figura.x0), round(figura.y0), round(figura.x1), round(figura.y1)) == (88, 130, 217, 213)
+
+
+def test_letra_desenhada_do_lado_do_texto_nao_puxa_o_texto_para_a_figura():
+    documento, pagina = _caixa_com_medidas()
+    pagina.insert_text((50, 212), "Quantos litros cabem no reservatório do sino da vila?", fontsize=10)
+    _escrever_com_riscos(pagina, 40, 205)  # a bolinha de um item
+    itens = _linhas(documento)
+    figura = next(i for i in itens if i.figura)
+    assert round(figura.y1) == 200 and "Quantos litros cabem no reservatório do sino da vila?" in [i.simples.strip() for i in itens if not i.figura]
+
+
+def test_figura_da_alternativa_no_pe_da_pagina_nao_e_rodape():
+    """A alternativa (E) é um ícone, e fica na última linha da folha: ele era tomado por enfeite do rodapé."""
+    documento = pymupdf.open()
+    pagina = documento.new_page(width=595, height=842)
+    pagina.insert_text((50, 700), "Qual ícone toca o sino?", fontsize=10)
+    for k, y in enumerate((740, 785)):
+        pagina.insert_text((50, y + 10), f"({'DE'[k]})", fontsize=10)
+        for lado in (24, 16, 8):
+            pagina.draw_rect(pymupdf.Rect(75, y, 75 + lado, y + lado), color=(0, 0, 0), fill=(0.8, 0.8, 0.8))
+    for lado in (24, 16, 8):
+        pagina.draw_rect(pymupdf.Rect(400, 785, 400 + lado, 785 + lado), color=(0, 0, 0), fill=(0.8, 0.8, 0.8))  # o enfeite
+    figuras = [i for i in _linhas(documento) if i.figura]
+    assert [(round(f.x0), round(f.y0)) for f in figuras] == [(75, 740), (75, 785)]

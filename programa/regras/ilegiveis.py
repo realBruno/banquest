@@ -96,12 +96,15 @@ class Prova:
         """`esperados`: os números das questões da prova, para as bancas que não têm um jeito só de numerar."""
         self.documento = documento
         letras_perdidas.devolver(documento)
+        self._desenhadas = {}
         self._prontas = set()  # páginas já sem a marca d'água e sem a seta da resposta
         self.linhas = [_linhas(p) for p in documento]
+        self._todas = [[r for r, _, _ in linhas] for linhas in self.linhas]  # com o cabeçalho e o rodapé
         self.util = [(p.rect.height * 0.05, p.rect.height * 0.95) for p in documento]  # onde não há cabeçalho nem rodapé
         self._letra_solta = banca == "cebraspe"  # "A texto", sem parêntese
         jeitos = [_NUMERO[banca]] if banca in _NUMERO else _JEITOS
         self._tirar_o_que_se_repete(lambda texto, forte: any(padrao.match(texto) and (forte or not negrito) for padrao, negrito in jeitos))
+        self._corte = {n: y for n in range(len(self.linhas)) if (y := self._onde_vira_uma_coluna(n)) is not None}
         self._so_o_numero = banca in _NUMERO and banca != "ufpr"  # o número tem uma linha só para ele, que não precisa aparecer
         melhor = (-1,)
         for k, (padrao, negrito) in enumerate(jeitos):
@@ -145,7 +148,44 @@ class Prova:
         return int(x > self.documento[n].rect.width / 2 - 12)
 
     def _lugar(self, n, r):
-        return (n, self._metade(n, r.x0) if self.duas_colunas else 0, r.y0)
+        """(página, coluna, altura): a coluna é 0 ou 1, ou 2 na parte de baixo de uma folha que lá passa a ter uma coluna só."""
+        embaixo = self.duas_colunas and r.y0 >= self._corte.get(n, 9999)
+        return (n, 2 if embaixo else self._metade(n, r.x0) if self.duas_colunas else 0, r.y0)
+
+    def _onde_vira_uma_coluna(self, n):
+        """A altura em que a folha de duas colunas passa a ter uma só, até o pé (uma tirinha larga e as questões dela), ou None."""
+        alto, pe = self.util[n]
+        linhas = sorted(((r, t) for r, t, _ in self.linhas[n] if alto <= r.y0 < pe), key=lambda l: l[0].y0)
+        meio = self.documento[n].rect.width / 2
+        da_direita = [r for r, _ in linhas if r.x0 >= meio - 12]
+        margens = Counter(round(r.x0 / 4) for r in da_direita)
+        margem = min((m for m in margens if margens[m] + margens[m + 1] >= 3), default=None)
+        if margem is None or margem * 4 > meio + 40:
+            return None
+        fim = max(r.y1 for r in da_direita if margem * 4 - 4 <= r.x0 <= margem * 4 + 45)
+        largas = [r for r, _ in linhas if self._no_meio(n, r)]
+        seguinte = self._logo_abaixo_das_duas(n, linhas, largas)
+        if seguinte is not None:
+            return seguinte
+        if len(largas) < 3 or largas[0].y0 < fim - 3 or sum(r.y0 < fim for r in da_direita) < 5 or sum(r.x1 < meio + 10 and r.y0 < fim for r, _ in linhas) < 5:
+            return None
+        antes = [(r, t) for r, t in linhas if fim - 3 <= r.y0 <= largas[0].y0]
+        avisos = [r for r, t in antes if _DAS_SEGUINTES.search(t)] or [r for r, t in antes if re.match(r"\W*\d{1,3}\s*[.)]", t)]
+        return (avisos[-1] if avisos else largas[0]).y0 - 1
+
+    def _logo_abaixo_das_duas(self, n, linhas, largas):
+        """A direita acaba na questão 9, e a 10 está à esquerda, mais abaixo: numa folha só de duas colunas isso não acontece. A parte de
+        uma coluna começa nela, ou no aviso que vem antes ("Para as questões de números 10 a 12, ...")."""
+        meio = self.documento[n].rect.width / 2
+        numeros = [(int(m[1]), r) for r, t, _ in self.linhas[n] if (m := re.match(r"\W*(\d{1,3})\s*[.)](?!\d)", t))]  # a 8 e a 9, no alto da folha
+        da_direita = [r for r, _ in linhas if r.x0 >= meio - 12]
+        for k, r in numeros:
+            de_cima = next((o for a, o in numeros if a == k - 1 and meio - 12 <= o.x0 <= meio + 40 and o.y0 < r.y0 - 20), None)
+            if r.x0 > 60 or de_cima is None or any(l.y0 < r.y1 - 2 and l.y1 > r.y0 + 2 for l in da_direita) or not any(l.y0 >= r.y0 - 3 for l in largas):
+                continue
+            avisos = [a for a, t in linhas if de_cima.y1 < a.y0 < r.y0 and a.x0 < meio - 12 and _DAS_SEGUINTES.search(t) and not any(l.y0 < a.y1 - 2 and l.y1 > a.y0 + 2 for l in da_direita)]
+            return (avisos[0] if avisos else r).y0 - 1
+        return None
 
     def _tirar_o_que_se_repete(self, e_numero):
         """O cabeçalho e o rodapé: o texto (sem os números) que aparece no alto ou no pé de várias páginas."""
@@ -202,13 +242,32 @@ class Prova:
         alto, pe = self.util[n]
         meio = self._divisa.get(n, self.documento[n].rect.width / 2 - 4)
         da_coluna = sorted((r for r, _, _ in self.linhas[n] if coluna is None or (r.x0 >= meio - 2) == bool(coluna)), key=lambda r: r.y0)
-        for r in da_coluna:  # a fração da última linha continua para baixo
-            if pe - 12 < r.y0 < pe + 24 and r.y1 > pe and any(o.y1 > r.y0 - 2 and o.y0 < r.y0 for o in da_coluna if o.y0 < pe - 3):
+        so_numero = {(round(r.x0), round(r.y0)) for r, texto, _ in self.linhas[n] if re.fullmatch(r"\W*\d{1,3}\W*", texto)}
+        for r in da_coluna:  # a última linha da folha, logo abaixo da anterior, ou a fração dela, que continua para baixo
+            perto = 2 if (round(r.x0), round(r.y0)) in so_numero else 1.3 * r.height  # o número da folha, um pouco mais longe, não é da questão
+            if pe - 12 < r.y0 < pe + 24 and r.y1 > pe and any(o.y1 > r.y0 - perto and o.y0 < r.y0 for o in da_coluna if o.y0 < pe - 3):
                 pe = r.y1 + 1
         for r in reversed(da_coluna):  # a primeira linha da folha, logo acima da segunda
             if r.y0 < alto and r.y1 > alto - 14 and any(0 <= o.y0 - r.y0 < 1.7 * r.height for o in da_coluna if o.y0 >= alto - 1):
                 alto = r.y0 - 1
+        # A figura da última alternativa, que começa na parte útil e desce até o lado do número da folha.
+        do_rodape = min((r.y0 for r in self._todas[n] if r.y0 > pe - 8 and (coluna is None or (r.x0 >= meio - 2) == bool(coluna)) and not self._no_centro(n, r)), default=9999)
+        for d in self._figuras(n):
+            if d.y0 < pe - 3 and pe < d.y1 < pe + 24 and d.y1 < do_rodape + 2 and (coluna is None or (d.x0 >= meio - 2) == bool(coluna)):
+                pe = d.y1 + 1
         return alto, pe
+
+    def _no_centro(self, n, r):
+        """O lugar do número da folha."""
+        return abs((r.x0 + r.x1) / 2 - self.documento[n].rect.width / 2) < 20 and r.width < 30
+
+    def _figuras(self, n):
+        """As imagens e os desenhos da folha, sem os riscos, as molduras e a marca d'água."""
+        if n not in self._desenhadas:
+            folha = self.documento[n]
+            todas = [d["rect"] for d in folha.get_drawings()] + [pymupdf.Rect(i["bbox"]) for i in folha.get_image_info()]
+            self._desenhadas[n] = [d for d in todas if d.width >= 8 and 8 <= d.height < folha.rect.height * 0.6]
+        return self._desenhadas[n]
 
     def _no_meio(self, n, r):
         meio = self.documento[n].rect.width / 2
@@ -222,16 +281,19 @@ class Prova:
         pagina, coluna, _ = self._lugar(n, r)
         de = self._topo(n, r)
         self._viu_alternativa = False
-        fim = (n, 1, self._beiras(n, 1 if self.duas_colunas else None)[1])
+        ultima = 2 if self.duas_colunas and n in self._corte else 1
+        fim = (n, ultima, self._beiras(n, 1 if self.duas_colunas and ultima == 1 else None)[1])
         if numero + 1 in self.numeros:
             fim = (*self._lugar(*self.numeros[numero + 1])[:2], self._topo(*self.numeros[numero + 1]))
         if self._so_o_numero:
             de = r.y1 + 1
         saida = []
         while (pagina, coluna) <= fim[:2] and len(saida) < 4:
-            alto, pe = self._beiras(pagina, coluna if self.duas_colunas else None)
+            alto, pe = self._beiras(pagina, coluna if self.duas_colunas and coluna < 2 else None)
+            corte = self._corte.get(pagina) if self.duas_colunas else None
+            alto, pe = (max(alto, corte), pe) if coluna == 2 else (alto, min(pe, corte or pe))
             ate = fim[2] if (pagina, coluna) == fim[:2] else pe
-            larga = not self.duas_colunas or (coluna == 0 and (self._atravessa(pagina, de, ate) or pagina == n and self._no_meio(n, r)))
+            larga = not self.duas_colunas or coluna == 2 or corte is None and (coluna == 0 and (self._atravessa(pagina, de, ate) or pagina == n and self._no_meio(n, r)))
             if saida or pagina != n:  # no alto da outra coluna ou página, o cabeçalho não é da questão
                 de = max(de, alto)
             area, acabou = self._conteudo(numero, pagina, None if larga else coluna, de, min(ate, pe))
@@ -239,7 +301,7 @@ class Prova:
                 saida.append((pagina, area))
             if acabou:
                 return saida
-            pagina, coluna, de = (pagina + 1, 0, 0) if larga or coluna else (pagina, 1, 0)
+            pagina, coluna, de = (pagina, coluna + 1, 0) if not larga and (coluna == 0 or corte is not None) else (pagina + 1, 0, 0)
         return saida if (pagina, coluna) > fim[:2] else []
 
     def _conteudo(self, numero, pagina, coluna, de, ate):
@@ -255,7 +317,8 @@ class Prova:
         def dentro(r):
             return r.x0 >= x0 - 2 and r.x1 <= x1 + 2 and r.y0 >= de - 3 and r.y0 < ate - 3
 
-        linhas = [l for l in self.linhas[pagina] if dentro(l[0])]
+        linhas = [l for l in self.linhas[pagina] if dentro(l[0])
+                  and not (l[0].y0 > self.util[pagina][1] - 6 and self._no_centro(pagina, l[0]) and re.fullmatch(r"\d{1,3}", l[1]))]  # fmt: skip
         acabou = False
         for k, (r, texto, _) in enumerate(linhas):
             m = _DAS_SEGUINTES.search(texto)
@@ -297,12 +360,15 @@ class Prova:
         return next((t for r, t, _ in self.linhas[pagina] if area.contains(pymupdf.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2))), "")
 
     def tem_outra(self, numero, areas):
-        """O recorte pegou o título de outra questão junto."""
+        """O recorte pegou o título de outra questão junto, ou o da seguinte, que a leitura perdeu e está na margem dos números."""
+        margens = {round(r.x0) for _, r in self.numeros.values()}
         for pagina, area in areas:
             for r, texto, _ in self.linhas[pagina]:
                 m = self._padrao.match(texto)
                 # Um número solto num gráfico não é outra questão: só o que está na fila dos números das questões.
                 if m and int(m[1]) != numero and (self._letra_solta or self.numeros.get(int(m[1])) == (pagina, r)) and area.contains(pymupdf.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)):
+                    return True
+                if m and int(m[1]) == numero + 1 and numero + 1 not in self.numeros and any(abs(r.x0 - x) <= 3 for x in margens) and area.contains(pymupdf.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)):
                     return True
         return False
 
@@ -332,9 +398,12 @@ def _embaralhado(texto):
     return repetidas >= 8 and repetidas > 0.2 * len(texto.split()) or re.search(r"([^\W\d_])\1{3,}", texto) is not None
 
 
+# "§êí¶£Üü#Ü ¶ûÜ °†•%üéîÜ": a fonte da prova dá a cada letra o código de outra. "Coppola...¶" e "NÃÃÃO" estão impressos assim.
+TROCADAS = r"(?:[^\W\d_][^\w\s]*[£¤¥†‡]|[¶£¤¥†‡][^\w\s]*[^\W\d_]|[^\W\d_\x00-\x7f]¶|(?!(.)\1\1)[À-ÿ]{3})"
+
 # O que não é letra em fonte nenhuma: pedaços de chaves e parênteses grandes, códigos que só a fonte da prova sabe desenhar
 # e a barra da fração longe do número de cima ("³ 4 ⁄").
-_SEM_LETRA = re.compile(bancas._ILEGIVEL.pattern + r"|[\x00-\x08\x0b-\x1f\x7f-\x9f\ue000-\uf8ff\ufffc]|(?:^|(?<=\s))\u2044")
+_SEM_LETRA = re.compile(bancas._ILEGIVEL.pattern + r"|[\x00-\x08\x0b-\x1f\x7f-\x9f\ue000-\uf8ff\ufffc]|" + TROCADAS + r"|(?:^|(?<=\s))\u2044")
 
 
 def _sem_leitura(texto):
@@ -428,7 +497,7 @@ def texto_como_impresso(documento, itens, conteudo, imagens, recortar):
     também o recorte da página. Um título que é só sinais trocados ("���B��") sai."""
     if "\ufffd" in conteudo:
         conteudo = "\n".join(l for l in conteudo.split("\n") if not _SO_SINAIS.match(l)).strip()
-    if not recortar or not (bancas._ILEGIVEL.search(conteudo) or formulas.quebrado(conteudo)):
+    if not recortar or not (bancas._ILEGIVEL.search(conteudo) or re.search(TROCADAS, conteudo) or formulas.quebrado(conteudo)):
         return conteudo, imagens
     recortes = [recortar(documento, area) for area in areas_impressas(documento, itens)]
     if not recortes:

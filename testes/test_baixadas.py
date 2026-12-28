@@ -438,6 +438,7 @@ def test_hifen_solto_de_pre_e_pos_fica_como_esta():
 
 def test_traco_depois_do_numero_do_item_fica_como_esta():
     assert hifens.juntar(["I- a nuvem. II- os ventos. III- as chuvas."], _vezes(iios=900)) == ["I- a nuvem. II- os ventos. III- as chuvas."]
+    assert hifens.juntar(["I-v; II-f; III-v."], _vezes(iv=900, iif=900)) == ["I-v; II-f; III-v."]  # o item I é verdadeiro
 
 
 def test_hifen_com_espaco_so_perde_o_espaco_quando_a_palavra_tem_hifen():

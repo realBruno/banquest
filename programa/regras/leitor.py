@@ -17,6 +17,7 @@ estranho, e a conferência decide.
 - **Trecho de origem:** cada questão e cada texto guardam a página e os retângulos de onde vieram.
 """
 
+import math
 import re
 from collections import Counter
 
@@ -118,10 +119,21 @@ def abrir(conteudo):
             fazer="Separe só as páginas da prova num arquivo menor.",
             codigo="pdf_grande",
         )
-    return _desdobrar(documento)
+    return desdobrar(documento)
 
 
-def _desdobrar(documento):
+def _numeros_das_questoes(palavras, ate):
+    """Os números que começam uma linha perto da margem ("39." ou "39 ."), em ordem. Um só já serve: há página com uma questão."""
+    primeiras = {}
+    for p in palavras:
+        if p[0] < primeiras.get(p[5:7], (math.inf,))[0]:
+            primeiras[p[5:7]] = p
+    pontos = [p for p in palavras if p[4].startswith(".")]
+    return sorted(int(p[4].rstrip(".")) for p in primeiras.values() if p[0] < ate and re.fullmatch(r"\d{1,3}\.?", p[4])
+                  and (p[4].endswith(".") or any(abs(q[1] - p[1]) < 3 and 0 <= q[0] - p[2] < 4 for q in pontos)))  # fmt: skip
+
+
+def desdobrar(documento):
     """O caderno impresso com duas páginas em cada folha deitada, na ordem de dobrar ao meio (16 e 1, 2 e 15, 14 e 3...), volta a ter
     uma página por folha, na ordem de ler."""
     if len(documento) < 2 or any(p.rect.width < 1000 or p.rect.width < 1.25 * p.rect.height for p in documento):
@@ -131,8 +143,8 @@ def _desdobrar(documento):
         meio = pagina.rect.width / 2
         palavras = pagina.get_text("words")
         for lado in (0, 1):
-            achados = sorted(int(p[4][:-1]) for p in palavras if (p[0] >= meio) == bool(lado) and re.fullmatch(r"\d{1,3}\.", p[4]))
-            numeros[i, lado] = achados[len(achados) // 2] if len(achados) >= 3 else None
+            achados = _numeros_das_questoes([p for p in palavras if (p[0] >= meio) == bool(lado)], meio * (lado + 0.2))
+            numeros[i, lado] = achados[len(achados) // 2] if achados else None
 
     def voltas(ordem):
         vistos = [numeros[m] for m in ordem if numeros[m] is not None]
@@ -364,7 +376,7 @@ def _depois(texto, letras):
 def _limpar_marcas(texto):
     if re.fullmatch(r"[_*\s]*", texto):
         return ""  # só sobrou o fim do negrito ou a linha de "QUESTÃO 1 ______"
-    texto = re.sub(r"^(\*\*|__|\*)\s*\1", "", texto)  # marca aberta e fechada sem nada no meio
+    texto = re.sub(r"^(?!_{5})(\*\*|__|\*)\s*\1", "", texto)  # marca aberta e fechada sem nada no meio; "_____" é uma lacuna
     return texto.strip()
 
 

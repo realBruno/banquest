@@ -266,3 +266,31 @@ def test_a_prova_baixada_a_mao_e_achada_pela_leitura(tmp_path):
     (tmp_path / "fontes/fcc/lidas/abc.json").write_text('{"banca": "FCC", "arquivo": "Coruja/prova.pdf"}', encoding="utf8")
     assert ilegiveis._impressa(tmp_path / "fontes", "fcc", "abc", tmp_path / "baixadas").is_file()
     assert not ilegiveis._impressa(tmp_path / "fontes", "fcc", "outra", tmp_path / "baixadas").is_file()
+
+
+def test_a_figura_da_ultima_alternativa_que_desce_ate_o_numero_da_folha(tmp_path):
+    documento = pymupdf.open()
+    for folha in range(4):
+        pagina = documento.new_page(width=595, height=842)
+        for k in range(2):
+            numero, y = 2 * folha + k + 1, 60 + 408 * k
+            pagina.insert_text((43, y), f"{numero:02}.", fontsize=10, fontname="hebo")
+            pagina.insert_text((66, y), f"Qual sino da torre {numero} toca ao meio-dia na vila?", fontsize=10)
+            for j in range(5):
+                pagina.insert_text((66, y + 30 + 66 * j), f"({'ABCDE'[j]})", fontsize=10)
+                pagina.draw_rect(pymupdf.Rect(90, y + 30 + 66 * j, 130, y + 70 + 66 * j), color=(0, 0, 0), fill=(0.5, 0.5, 0.5))
+        pagina.insert_text((290, 808), str(folha + 2), fontsize=9)
+        pagina.insert_text((420, 812), "VILA2001/01-Sineiro", fontsize=6)
+    prova = ilegiveis.Prova(documento, "vunesp", range(1, 9))
+    _, area = prova.regioes(4)[-1]
+    assert area.y1 >= 468 + 70 + 66 * 4  # a caixa da (E) inteira, e não até a linha do número da folha
+    assert area.y1 < 808
+
+
+def test_letras_trocadas_por_sinais():
+    """A fonte da prova dá a cada letra o código de outra: "§êí¶£Üü#Ü". O que está impresso com sinais ou com a letra repetida fica."""
+    assert ilegiveis.precisa_da_imagem("Calcule o peso do sino com §êí¶£Üü#Ü ¶ûÜ rotação.", list("12345"))
+    assert ilegiveis.precisa_da_imagem("O relé é ligado por", ["qÄîÇ0", "um", "dois", "três", "quatro"])
+    assert ilegiveis._legivel("O sino pesa 30 kg. Calcule o som do §êí¶£Ü dele.\nEle toca.") == "O sino pesa 30 kg."
+    for impresso in ("O filme do Sineiro...¶ foi visto", "— NÃÃÃO, disse o sineiro", "custa £20 ou ¥300", "A Ação–Éter fica à é í de 2 ± 0,3 °C", "o § único do art. 5º"):
+        assert ilegiveis._sem_leitura(impresso) is None

@@ -156,6 +156,21 @@ def _titulos_de_questao(palavras):
     return [l[0] for l in linhas.values() if len(l) == 2 and l[0][4].upper() == "QUESTÃO" and l[1][4].isdigit()]
 
 
+def _completa_a_frase(risco, palavras):
+    """"o nível de contaminação em ________, enquanto": o risco encosta numa palavra da mesma linha, e não há letra em cima dele."""
+    if risco.width > 260:
+        return False
+    na_linha = [p for p in palavras if p[4].strip() and p[3] - 6 <= risco.y0 <= p[3] - 0.5]  # o vão da lacuna também conta como "palavra"
+    if any(min(p[2], risco.x1) - max(p[0], risco.x0) > 1.5 for p in na_linha):
+        return False
+    return any(-3 <= risco.x0 - p[2] <= 8 or -3 <= p[0] - risco.x1 <= 8 for p in na_linha)
+
+
+def _da_ultima_alternativa(r, palavras):
+    """O desenho no pé da página que está ao lado de um "(E)" é a alternativa, e não enfeite do rodapé."""
+    return any(re.fullmatch(r"\([A-E]\)", w[4]) and -8 <= r.y0 - w[1] and r.y1 - w[1] <= 45 and 0 <= r.x0 - w[2] <= 60 and r.width <= 220 for w in palavras)
+
+
 def _tracos_e_desenhos(pagina, altura, enfeites=frozenset()):
     """Separa traços horizontais finos (sublinhados ou linhas soltas) dos outros desenhos."""
     tracos, desenhos = [], []
@@ -167,11 +182,11 @@ def _tracos_e_desenhos(pagina, altura, enfeites=frozenset()):
             continue
         if r.height <= 20 and any(t[0] - 12 <= r.x0 and r.x1 <= t[0] + pagina.rect.width / 2 and t[1] - 10 <= r.y0 and r.y1 <= t[3] + 8 for t in titulos):
             continue  # a caixinha do título "QUESTÃO 19" e o risco que vai dela ao fim da coluna: não é lacuna nem figura
-        if r.y1 < altura * FAIXA or r.y0 > altura * (1 - FAIXA):  # na primeira ou na última linha da página
+        if r.y1 < altura * FAIXA or r.y0 > altura * (1 - FAIXA) and not _da_ultima_alternativa(r, palavras):  # na primeira ou na última linha da página
             if r.y1 < altura * 0.04 or r.y0 > altura * 0.96 or r.height > 9 or r.width > pagina.rect.width / 2:
                 continue  # enfeite de cabeçalho e rodapé
-            if r.width > 60:  # mais comprido que lacuna, seta ou intervalo: só serve se for um sublinhado
-                if r.height > 2.6 or not _sublinha(r, palavras):
+            if r.width > 60:  # mais comprido que seta ou intervalo: só serve se for um sublinhado, ou a lacuna de uma frase
+                if r.height > 2.6 or not (_sublinha(r, palavras) or _completa_a_frase(r, palavras)):
                     continue
         if d.get("fill") is not None and _branco(d.get("fill")) and d.get("color") is None:
             continue  # fundo branco atrás das letras das alternativas
@@ -271,14 +286,22 @@ def _juntar(retangulos, folga):
                 i = pai[i]
             return i
 
-        for i, a in enumerate(grupos):
-            largo = a + (-folga, -folga, folga, folga)
-            for j in range(i + 1, len(grupos)):
-                b = grupos[j]
-                if b.x0 > largo.x1:
+        cantos = [(r.x0, r.y0, r.x1, r.y1) for r in grupos]  # números soltos: com milhares de desenhos, perguntar a cada retângulo demora minutos
+        for i, a in enumerate(cantos):
+            x0, y0, x1, y1 = a[0] - folga, a[1] - folga, a[2] + folga, a[3] + folga
+            cheio, dele = x0 < x1 and y0 < y1, raiz(i)
+            for j in range(i + 1, len(cantos)):
+                bx0, by0, bx1, by1 = cantos[j]
+                if bx0 > x1:
                     break
-                if largo.intersects(b) or (b.is_empty and largo.contains(b.tl)):
-                    pai[raiz(j)] = raiz(i)
+                if pai[j] == dele or by0 > y1 + 0.01 or by1 < y0 - 0.01 and by0 < y0 - 0.01:
+                    continue
+                if bx0 >= bx1 or by0 >= by1:
+                    toca = pymupdf.Rect(x0, y0, x1, y1).contains(pymupdf.Point(bx0, by0))
+                else:
+                    toca = cheio and x0 < bx1 and by0 < y1 and y0 < by1 and bx0 < x1
+                if toca:
+                    pai[raiz(j)] = dele
         juntos = {}
         for i, r in enumerate(grupos):
             k = raiz(i)
@@ -334,7 +357,7 @@ def _juntar_fatias(caixas, linhas, folha):
     return [r for r in grandes if not do_fundo(r)]
 
 
-def _figuras(pagina, desenhos, tracos, altura, repetidas=frozenset()):
+def _figuras(pagina, desenhos, tracos, altura, repetidas=frozenset(), de_fora=None):
     # Imagem que começa na faixa do cabeçalho é enfeite, a não ser que desça bem além dela sem
     # texto por cima: muitas provas cortam a figura em faixas, e a de cima pode começar no alto.
     # (Imagem de fundo atrás do texto da questão não conta: o texto dela se perderia.)
@@ -345,7 +368,7 @@ def _figuras(pagina, desenhos, tracos, altura, repetidas=frozenset()):
         linhas_da_pagina = [pymupdf.Rect(l["bbox"]) for b in pagina.get_text("dict")["blocks"] for l in b.get("lines", [])]
         fatias = _juntar_fatias(fatias, linhas_da_pagina, pagina.rect)
     for r in caixas + fatias:
-        if r.width <= 12 or r.height <= 12 or r.y0 >= altura * (1 - FAIXA):
+        if r.width <= 12 or r.height <= 12 or r.y0 >= altura * (1 - FAIXA) and not _da_ultima_alternativa(r, pagina.get_text("words")):
             continue
         if r.y0 <= altura * FAIXA:
             if r.y1 <= altura * FAIXA + 8:
@@ -377,7 +400,7 @@ def _figuras(pagina, desenhos, tracos, altura, repetidas=frozenset()):
         imagens = [r for r in imagens if r.height >= 20 or not any(
             r.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)) for w in palavras)]  # fmt: skip
     pecas = _sem_a_moldura_do_texto(pagina, pecas)
-    grupos, linhas_do_texto = [], None
+    grupos, linhas_do_texto, letras = [], None, []
     for g in _juntar_por_coluna(pagina, [p for p, _, _ in pecas], 3):
         partes = [k for r, k, traco in pecas if not traco and g.contains(r)]
         curvas = any("c" in k or "qu" in k for k in partes)
@@ -396,13 +419,59 @@ def _figuras(pagina, desenhos, tracos, altura, repetidas=frozenset()):
                 if titulos_colados.e_titulo(" ".join(w[4] for w in palavras if g.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)))):
                     continue
             grupos.append(g)
+        elif curvas and max(g.width, g.height) > 2:
+            letras.append(g)
     if grupos:
         # Enfeite de fundo: linhas de texto passam por cima dele e saem dos lados. Numa figura de
         # verdade, o texto de dentro (rótulos, legendas) fica dentro dela.
-        linhas = [pymupdf.Rect(l["bbox"]) for b in pagina.get_text("dict")["blocks"] for l in b.get("lines", [])]
+        escritas = [(pymupdf.Rect(l["bbox"]), "".join(s["text"] for s in l["spans"]).strip()) for b in pagina.get_text("dict")["blocks"] for l in b.get("lines", [])]
+        linhas = [r for r, _ in escritas]
+        nomes = [(r, t.isdigit()) for r, t in escritas if t and not re.match(r"\W*[A-Ea-e]\s*\)|\d{1,3}\s*[.)]$", t)]
         grupos = [g for g in grupos if sum(1 for l in linhas if g.contains(pymupdf.Point((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2))
                                            and (l.x0 < g.x0 - 15 or l.x1 > g.x1 + 15)) < 3]  # fmt: skip
-    return _juntar_por_coluna(pagina, imagens + grupos, 2)
+        letras += [g for g in grupos if min(g.width, g.height) < 16]
+        grupos = [g if min(g.width, g.height) < 16 else _com_as_letras_desenhadas(g, letras, linhas) for g in grupos]
+        grupos = [_com_os_nomes_da_beira(g, linhas, nomes) for g in grupos if not any(h is not g and h.contains(g) for h in grupos)]
+    figuras = _juntar_por_coluna(pagina, imagens + grupos, 2)
+    if de_fora is not None:
+        de_fora += [g for g in letras if not any(f.contains(pymupdf.Point((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2)) for f in figuras)]
+    return figuras
+
+
+def _com_as_letras_desenhadas(figura, letras, linhas):
+    """As medidas e os nomes ("8 m", "A") que o PDF traz como desenho, e não como letra, em volta da figura: soltos, cada um é pequeno
+    demais para ser figura, e o recorte os deixava de fora. Param onde começa o texto de verdade."""
+    def cobertas(area):
+        return sum((l & area).get_area() > 0.2 * l.get_area() for l in linhas)
+
+    maior, ja = pymupdf.Rect(figura), cobertas(figura)
+    faltam, mudou = [g for g in letras if not maior.contains(g)], True
+    while mudou:
+        mudou = False
+        for g in faltam:
+            if max(g.x0 - maior.x1, maior.x0 - g.x1) <= 8 and max(g.y0 - maior.y1, maior.y0 - g.y1) <= 10 and cobertas(maior | g) == ja:
+                maior |= g
+                mudou = True
+        faltam = [g for g in faltam if not maior.contains(g)]
+    return maior
+
+
+def _com_os_nomes_da_beira(figura, linhas, nomes=()):
+    """O nome curto que começa fora do desenho e acaba dentro dele ("110 VAC" ao lado do circuito, "e (m)" na ponta do eixo) aparece
+    inteiro na figura. `nomes`: (lugar, só algarismos) das linhas que não são a letra de uma alternativa nem o número de uma questão;
+    o algarismo sozinho só vale embaixo ou em cima do desenho (o "0" da origem dos eixos)."""
+    def dentro(l, r):
+        return r.contains(pymupdf.Point((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2))
+
+    maior = pymupdf.Rect(figura)
+    for l in linhas:
+        if dentro(l, figura) and l.width <= min(60, figura.width / 2) and l.height < 16:
+            maior.x0, maior.x1 = min(maior.x0, l.x0), max(maior.x1, l.x1)
+    nomes = [l for l, algarismos in nomes if not algarismos or figura.x0 + 3 < (l.x0 + l.x1) / 2 < figura.x1 - 3]
+    for l in nomes:  # a ponta do eixo: o meio do nome fica fora do desenho, e um pedaço dele, dentro
+        if not dentro(l, figura) and l.width <= 40 and l.height < 16 and min(l.x1, figura.x1) - max(l.x0, figura.x0) >= 3 and min(l.y1, figura.y1) - max(l.y0, figura.y0) >= 2:
+            maior |= l
+    return figura if any(dentro(l, maior) and not dentro(l, figura) and l not in nomes for l in linhas) else maior
 
 
 def _juntar_por_coluna(pagina, pecas, folga):
@@ -585,13 +654,30 @@ def _sinal_do_risco(risco, desenhos):
 
 def _letras_da_pagina(blocos, desenhos):
     """O lugar de cada letra, e o das que vieram desenhadas (os números de uma fração às vezes são desenhos)."""
-    letras = [c["bbox"] for b in blocos for l in b.get("lines", []) for s in l["spans"] for c in s.get("chars", []) if c["c"].strip()]
+    letras = [c["bbox"] for b in blocos for l in b.get("lines", []) for s in l["spans"] for c in s.get("chars", []) if c["c"].strip() and c["c"] != "\x07"]
     return letras + [tuple(r) for r, _ in desenhos if 3 <= r.height <= 14 and r.width <= 14]
 
 
 def _tem_letra_por_cima(risco, letras):
-    """É sublinhado, ou o traço de uma fração (que tem também o número de baixo encostado nele)."""
-    return any(min(x1, risco.x1) - max(x0, risco.x0) > 1.5 and y0 < risco.y0 + 1.2 and y1 > risco.y0 - 3 for x0, y0, x1, y1 in letras)
+    """É sublinhado, ou o traço de uma fração (que tem também o número de baixo encostado nele). A linha de baixo de uma lacuna às vezes
+    encosta no risco: ela passa dos lados dele, e o número de baixo da fração fica no meio."""
+    encostadas = [l for l in letras if min(l[2], risco.x1) - max(l[0], risco.x0) > 1.5 and l[1] < risco.y0 + 1.2 and l[3] > risco.y0 - 3]
+    if any((y0 + y1) / 2 < risco.y0 for _, y0, _, y1 in encostadas):
+        return True
+    if not encostadas:
+        return False
+    fileira = [l for l in letras if any(abs(l[1] - e[1]) < 1 for e in encostadas) and l[2] > risco.x0 - 40 and l[0] < risco.x1 + 40]
+    esquerda, direita = min(l[0] for l in fileira), max(l[2] for l in fileira)
+    return risco.x0 - 2 <= esquerda and direita <= risco.x1 + 2 and abs(esquerda + direita - risco.x0 - risco.x1) < 10
+
+
+def _um_ao_lado_do_outro(riscos):
+    """Duas lacunas seguidas ("Ainda _____ _____ queixas"), da esquerda para a direita, sem o risco repetido por cima."""
+    saida = []
+    for t in sorted(riscos, key=lambda t: (t.x0, -t.x1)):
+        if not saida or t.x0 >= saida[-1].x1 + 2:
+            saida.append(t)
+    return saida
 
 
 def _lacunas_da_linha(spans, tracos, letras_da_pagina, desenhos=()):
@@ -610,10 +696,11 @@ def _lacunas_da_linha(spans, tracos, letras_da_pagina, desenhos=()):
             i += 1
             continue
         x0, x1 = letras[i][1]["bbox"][0], letras[fim - 1][1]["bbox"][2]
-        risco = next((t for t in perto if x0 - 3 <= t.x0 and t.x1 <= x1 + 3 and not _tem_letra_por_cima(t, letras_da_pagina)), None)
-        if risco:
+        riscos = _um_ao_lado_do_outro([t for t in perto if x0 - 3 <= t.x0 and t.x1 <= x1 + 3 and not _tem_letra_por_cima(t, letras_da_pagina)])
+        if riscos:
             antes = letras[i - 1][1]["c"] if i else ""
-            letras[i][1]["c"] = _lacuna(antes, letras[fim][1]["c"] if fim < len(letras) else "", _sinal_do_risco(risco, desenhos))
+            sinais = " ".join(_sinal_do_risco(t, desenhos) for t in riscos)
+            letras[i][1]["c"] = _lacuna(antes, letras[fim][1]["c"] if fim < len(letras) else "", sinais)
             tirar.update(id(c) for _, c in letras[i + 1 : fim])
         i = fim
     if any(len(c["c"]) > 1 for _, c in letras):
@@ -625,18 +712,24 @@ def _lacunas_da_linha(spans, tracos, letras_da_pagina, desenhos=()):
 def _lacunas_entre_pedacos(linhas, tracos, letras, numero, figuras, desenhos=()):
     """O PDF às vezes parte a linha na lacuna, e entre os dois pedaços só fica o risco: ele vira uma linha "_____",
     que depois se junta aos vizinhos. Só vale o risco que encosta num pedaço e não tem letra por cima."""
-    saida = []
+    saida, faltam = [], []
     for t in tracos:
         vizinhas = [l for l in linhas if t in _riscos_de_lacuna([t], l.y1) and l.y1 - l.y0 < 25]
         antes = next((l for l in vizinhas if -3 <= t.x0 - l.x1 <= 6), None)
         depois = next((l for l in vizinhas if -3 <= l.x0 - t.x1 <= 6), None)
-        if not (antes or depois) or any(f.contains(pymupdf.Point((t.x0 + t.x1) / 2, t.y0)) for f in figuras):
+        if any(f.contains(pymupdf.Point((t.x0 + t.x1) / 2, t.y0)) for f in figuras) or _tem_letra_por_cima(t, letras):
             continue
-        if _tem_letra_por_cima(t, letras):
+        if not (antes or depois):
+            faltam.append(t)
             continue
         texto = _lacuna(antes.simples[-1:] if antes else "", depois.simples[:1] if depois else "", _sinal_do_risco(t, desenhos))
         igual = antes or depois
         saida.append(Linha(numero, max(t.x0, antes.x1) if antes else t.x0, igual.y0, min(t.x1, depois.x0) if depois else t.x1, igual.y1, texto, texto, igual.tamanho, False))
+    for t in faltam:  # "Ainda _____ _____ queixas": o primeiro risco não encosta em palavra nenhuma, só no outro risco
+        outra = next((l for l in saida if t in _riscos_de_lacuna([t], l.y1) and l.simples.strip() == "_____" and (2 <= l.x0 - t.x1 <= 15 or 2 <= t.x0 - l.x1 <= 15)), None)
+        if outra and not any(t.x0 < l.x1 - 3 and t.x1 > l.x0 + 3 and abs(l.y0 - outra.y0) < 3 for l in [*linhas, *saida]):
+            texto = "_____ " if t.x0 < outra.x0 else " _____"
+            saida.append(Linha(numero, t.x0, outra.y0, t.x1, outra.y1, texto, texto, outra.tamanho, False))
     return saida
 
 
@@ -675,8 +768,22 @@ _PRIVADOS = re.compile("[\ue000-\uf8ff]")
 _ESPACOS = re.compile("[\u00a0\u2000-\u200a\u202f\u205f\u3000]")
 
 
+_CONTROLES = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]")
+
+
 def _limpar(texto):
     return _ESPACOS.sub(" ", _PRIVADOS.sub("", texto))
+
+
+def _sem_a_marca_de_recuo(spans):
+    """A marca de recuo do diagramador ("• \\x07Os sinos"), que ninguém vê. Numa linha com outros sinais assim, ela é uma letra trocada."""
+    if set(_CONTROLES.findall("".join(s["text"] for s in spans))) != {"\x07"}:
+        return spans
+    for s in spans:
+        s["text"] = s["text"].replace("\x07", "")
+        if "chars" in s:
+            s["chars"] = [c for c in s["chars"] if c["c"] != "\x07"]
+    return [s for s in spans if s["text"]]
 
 
 def _cor_branca(cor):
@@ -1029,6 +1136,7 @@ def _linhas_da_pagina(pagina, numero, tracos, figuras, desenhos=(), dos_sinais=N
                 certos = [s["bbox"] for s in spans if s not in de_controle]
                 if certos:
                     caixa.y0, caixa.y1 = min(b[1] for b in certos), max(b[3] for b in certos)
+            spans = _sem_a_marca_de_recuo(spans)
             if re.search(r"\s{2,}$", "".join(s["text"] for s in spans)):
                 # Linha da coluna da esquerda com vários espaços no fim (texto justificado) passa do meio
                 # da página e pareceria ocupar as duas colunas.
@@ -1049,11 +1157,12 @@ def _linhas_da_pagina(pagina, numero, tracos, figuras, desenhos=(), dos_sinais=N
                 continue
             pedacos, junto_cru = [], "".join(s["text"] for s in spans)
             _lacunas_da_linha(spans, tracos, letras_da_pagina, desenhos)
-            for s in spans:
+            for k, s in enumerate(spans):
                 s["text"] = _limpar(s["text"])
                 sobre = _sobrescrito(s["text"]) if s["flags"] & SOBRESCRITO else None
-                if sobre:
-                    pedacos.append((sobre, (False, False, False)))
+                if sobre:  # o espaço que às vezes vem junto do expoente separa a palavra seguinte ("50/mm³ é")
+                    separa = s["text"][-1:].isspace() and k + 1 < len(spans) and spans[k + 1]["text"][:1].isalpha()
+                    pedacos.append((sobre + " " * separa, (False, False, False)))
                 else:
                     pedacos += _pedacos_do_span(s, sublinhados)
             if not any(p.strip() for p, _ in pedacos):
@@ -1290,6 +1399,7 @@ def _ordem(itens, meio):
                 and not any(o.coluna == 1 and o.y1 > i.y0 and o.y0 < i.y1 for o in itens):  # fmt: skip
             i.coluna = -1
             largos.append(i)
+    largos += _depois_das_duas_colunas(itens, largos)
     largos.sort(key=lambda i: i.y0)
     cortes = [-1.0] + [i.y0 for i in largos] + [1e9]
     saida = []
@@ -1302,6 +1412,28 @@ def _ordem(itens, meio):
             saida.append(largos[n])
     resto = [i for i in itens if i not in saida]
     return saida + sorted(resto, key=lambda i: i.y0)
+
+
+_NUMERO_NA_FRENTE = re.compile(r"\W*(?:quest[ãa]o\s*)?(\d{1,3})\s*[.):\t–-]", re.I)
+
+
+def _depois_das_duas_colunas(itens, largos):
+    """A coluna da direita acaba na questão 9 e, embaixo das duas, "10. Leia a tira." abre a parte da folha de uma coluna só: a linha é
+    curta e parecia da coluna da esquerda, lida antes da direita. Ela e as que vêm até a primeira linha larga são dessa parte."""
+    saida = []
+    for i in (i for i in itens if largos and i.coluna == 0 and not i.figura):
+        numero = _NUMERO_NA_FRENTE.match(i.simples)
+        fim = min((l.y0 for l in largos if l.y0 >= i.y0), default=None)
+        if not numero or fim is None:
+            continue
+        direita = sorted((o for o in itens if o.coluna == 1 and not o.figura and o.y0 < fim), key=lambda o: o.y0)
+        numeros = [int(m[1]) for o in direita if (m := _NUMERO_NA_FRENTE.match(o.simples))]
+        if numeros and numeros[-1] == int(numero[1]) - 1 and all(o.y1 <= i.y0 + 2 for o in direita):
+            saida += [o for o in itens if o.coluna == 0 and i.y0 <= o.y0 < fim]
+            break
+    for i in saida:
+        i.coluna = -1
+    return saida
 
 
 def _da_esquerda_para_a_direita(itens):
@@ -1350,15 +1482,20 @@ def ler(documento, andamento=None):
                       and not re.match(r"\s*(texto|figura|tabela|gr[áa]fico|quadro)\s+\d+.{0,40}\bquest", i.simples, re.I)
                       and not (i.negrito and re.match(r"\s*\d", i.simples))  # número de questão no alto da coluna
                       and not re.match(r"\s*\d{1,3}\s*[.)]\s*[^\W\d_]", i.simples)  # "01) Assinale a alternativa CORRETA." no alto de várias páginas
+                      and not re.match(r"\s*(?:Considere|Assinale|Leia|Analise|Observe|Indique|Marque)\b", i.simples)  # o enunciado que começa no pé de duas páginas
                       and not re.match(r"\s*\(?\s*[a-eA-E]\s*\)\s*\S", i.simples)  # "b) Somente o item II está correto." no pé de três páginas
                       and not _e_a_proxima_alternativa(i, itens) and not _continua_a_de_cima(i, itens)})  # fmt: skip
     minimo = max(2, int(len(paginas) * 0.3))
+    codigos = _codigos_no_pe(paginas)
     leitura = Leitura(paginas=len(paginas))
     for itens, altura, largura in paginas:
         corpo = []
+        codigo = [i for i in itens if any(abs(i.y0 - y) < 1.5 for y in codigos.get(_codigo_no_pe(i), ()))]
         for i in itens:
             numero = not i.figura and _numero_de_pagina(i) and not (i.y1 < altura / 2 and _abre_linha(i, itens, vezes, minimo))
-            if not i.figura and _na_faixa(i, altura) and (vezes[_assinatura(i.simples)] >= minimo or numero):
+            if any(i is c for c in codigo) or numero and any(abs(i.y0 + i.y1 - c.y0 - c.y1) < 16 for c in codigo):
+                leitura.repetidas.append((i.simples.strip(), "topo" if i.y1 < altura / 2 else "rodape"))
+            elif not i.figura and _na_faixa(i, altura) and (vezes[_assinatura(i.simples)] >= minimo or numero):
                 leitura.repetidas.append((i.simples.strip(), "topo" if i.y1 < altura / 2 else "rodape"))
             else:
                 corpo.append(i)
@@ -1370,6 +1507,34 @@ def ler(documento, andamento=None):
         leitura.itens += corpo
     leitura.com_texto = sum(len(i.simples) for i in leitura.itens if not i.figura) > 200 * max(1, len(paginas) // 4)
     return leitura
+
+
+CODIGO_DA_PROVA = re.compile(r"(?:\d{1,3}\s+)?([A-Z]{3,6}\d{0,4}/)[^\s/]+(?:/[^\s/]+)*(?:\s+\d{1,3})?")
+
+
+_HORA_DO_ARQUIVO = re.compile(r"\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?")
+_NOME_DO_ARQUIVO = re.compile(r"(\d{2,3}_[A-Z])\w+(?:[_-]\w+)+(?:\s+\d{1,3})?")
+
+
+def _codigo_no_pe(linha):
+    """O começo do código da prova ("PMSP/" em "PMSP/AsTécAdm/Port  4"), que muda com a matéria; None no que não é código. A hora em
+    que o arquivo foi feito ("18/4/2008 10:25:21") e o nome dele ("017_ConsTecLeg_Jornalismo3 3") também são do pé."""
+    texto = "" if linha.figura else linha.simples.strip()
+    if _HORA_DO_ARQUIVO.fullmatch(texto):
+        return "hora"
+    m = CODIGO_DA_PROVA.fullmatch(texto) or _NOME_DO_ARQUIVO.fullmatch(texto)
+    return m[1] if m else None
+
+
+def _codigos_no_pe(paginas):
+    """{"PMSP/": [747.0]}: o código que a prova imprime no pé (ou no alto), muitas vezes um pouco para dentro da faixa.
+    Só conta o que está na mesma altura em quase metade das páginas."""
+    alturas = defaultdict(list)
+    for itens, altura, _ in paginas:
+        for i in itens:
+            if (codigo := _codigo_no_pe(i)) and (i.y1 < altura * 0.13 or i.y0 > altura * 0.82):
+                alturas[codigo].append(i.y0)
+    return {codigo: {y for y in ys if sum(abs(y - o) < 1.5 for o in ys) >= max(3, len(paginas) * 0.4)} for codigo, ys in alturas.items()}
 
 
 def _e_a_proxima_alternativa(linha, itens):
@@ -1647,12 +1812,15 @@ def juntar_linhas(linhas, recuo_de_paragrafo=6):
             fim = partes[-1]
             if fim.endswith("-") and len(fim) > 1 and fim[-2].isalpha() and texto[:1].islower():
                 partes[-1] = fim + texto
+            elif _HIFEN_REPETIDO.search(fim) and re.match(r"-[^\W\d_]", texto):  # "contrapõe-" e "-se": o hífen da palavra, impresso nas duas linhas
+                partes[-1] = fim + texto[1:]
             else:
                 partes[-1] = fim + " " + texto
         anterior = l
     return "\n".join(_emendar_marcas(re.sub(r"[ \t]+", " ", p)) for p in partes)
 
 
+_HIFEN_REPETIDO = re.compile(r"[^\W\d_]-$")
 _ALTO = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 _COM_NUMERO = re.compile(r"^(\W*)0*(\d{1,3})(?=\s+[^\s–=-]|\s*$)")
 

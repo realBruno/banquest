@@ -4,7 +4,8 @@
     .venv/bin/python -m programa.trazer_provas todas --completar   (as questões que faltavam, em todas as bancas de uma vez)
     .venv/bin/python -m programa.trazer_provas fgv --dados PASTA   (outra pasta de dados)
 
-Antes: programa.coletar (baixa) e programa.ler_provas (lê). Ver PLANO-MAIS-QUESTOES.md.
+Antes: programa.coletar (baixa), programa.ler_provas (lê) e programa.conferir_provas (confere). Ver PLANO-MAIS-QUESTOES.md.
+Das provas baixadas à mão (FCC, Vunesp) só entra o que passou na conferência; nas outras bancas, se ela foi feita, também.
 Pode rodar de novo quando houver provas novas: as que já entraram ficam como estão.
 """
 
@@ -17,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from programa import fontes
-from programa.regras import arquivos, banco, bancas
+from programa.regras import arquivos, banco, bancas, conferencia
 from programa.regras.classificador import Classificador
 from programa.regras.erros import ErroDeUso
 from programa.regras.texto import numero
@@ -53,7 +54,8 @@ def main():
             for banca in bancas_pedidas:
                 inicio = time.monotonic()
                 try:
-                    r, relatorio = bancas.trazer(con, pasta, origem, banca, avisar, modelo, completar=opcoes.completar)
+                    conferidas = conferencia.guardada(origem, banca) or ({} if banca in conferencia.SO_CONFERIDAS else None)
+                    r, relatorio = bancas.trazer(con, pasta, origem, banca, avisar, modelo, completar=opcoes.completar, conferidas=conferidas)
                 except ErroDeUso as erro:
                     print()
                     sys.exit(f"{erro.houve} {erro.preservado} {erro.fazer}".strip())

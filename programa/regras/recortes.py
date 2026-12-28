@@ -87,6 +87,10 @@ def _paragrafos(linhas):
     return "\n".join(re.sub(r"\s+", " ", " ".join(p)) for p in saida if p)
 
 
+# A pergunta sobre a palavra em destaque precisa do negrito, que esta leitura mais simples não traz.
+DESTAQUE = re.compile(r"\bdestacad[ao]s?\b|\bem (?:destaque|negrito|it[áa]lico)\b|\b(?:sublinhad|grifad)[ao]s?\b", re.I)
+
+
 def _so_texto(prova, areas, numero, quantas):
     """(enunciado, alternativas) quando a questão impressa é só texto: a leitura se perdeu por um número trocado ou uma
     alternativa em outra página, e a imagem não faz falta. None quando há desenho, fração ou sinal ilegível."""
@@ -104,6 +108,8 @@ def _so_texto(prova, areas, numero, quantas):
         if texto.strip():
             partes[-1].append(texto.strip())
     if len(partes) != quantas + 1 or not all(partes):
+        return None
+    if DESTAQUE.search(" ".join(t for _, _, t in linhas)):
         return None
     enunciado, alternativas = _paragrafos(partes[0]), [re.sub(r"\s+", " ", " ".join(p)) for p in partes[1:]]
     tudo = [enunciado, *alternativas]

@@ -294,10 +294,11 @@ def tirar_a_anterior(lida):
 
 
 # O que a chamada manda ler está depois dela: "considere o caso a seguir", "observe a figura".
-_VEM_DEPOIS = re.compile(r"\b(?:a seguir|abaixo|seguintes?|below|following|(?:texto|caso|situa[çc][ãa]o(?: hipot[ée]tica)?|imagens?|dados|informa[çc][õo]es)[*_]* (?:para|refere)|dados que podem)\b", re.I)
+_VEM_DEPOIS = re.compile(r"\b(?:a seguir|abaixo|seguintes?|below|following|(?:texto|caso|situa[çc][ãa]o(?: hipot[ée]tica)?|imagens?|dados|informa[çc][õo]es)[*_]* (?:para|refere)|dados que podem|que (?:se )?segue)\b", re.I)
 _MANDA_LER = re.compile(r"^[*_]*(?:leia|observe|considere|analise|use|releia|read|look)\b", re.I)
 _AO_CONTRARIO = re.compile(rf"()\b(duas|dois|tr[êe]s|quatro|cinco|seis){_M}pr[óo]xim[ao]s{_M}quest[õo]es()", re.I)
 _DO_QUE_SE_LE = re.compile(r"\b(?:textos?|figuras?|imagem|imagens|charge|tirinha|tabela|gr[áa]fico|quadro|poema|fragmento|trecho|caso|situa[çc][ãa]o|dados|informa[çc][õo]es|enunciado|suporte|tiras?|quadrinhos?|cartaz|an[úu]ncio|propaganda|not[íi]cia|circuito|proposi[çc][õo]es)\b", re.I)
+TEXTO_CONHECIDO = re.compile(r"\b(?:texto|caso|quadro|informa[çc][õo]es|dados)\s+(?:constantes? d[aeo]s? [A-ZÀ-Ú]|(?:d[aeo]s?|contid[oa]s n[ao])\s+(?:Lei|Pol[íi]tica|Declara|Constitui|Estatuto|C[óo]digo|Resolu|Portaria|Decreto|LDB|CLT|RDC|Norma|Manual|Caderno))|\bintitulad|\bpublica[çc][ãa]o\b|\bj[áa] apresentad", re.I)  # não está na prova
 _SO_AS_LACUNAS = re.compile(r"\blacunas?\b|\b(?:primeiro|segundo|terceiro) par[áa]grafo|\bcasos das quest[õo]es\b", re.I)
 _ITEM = re.compile(r"[*_]*(?:[IVX]{1,4}\s*[-–—.)]|\(\s*\)|\([\dIVX]{1,4}\)|\d{1,2}\s*[-–).]\s|[a-e]\)|[•●▪])")
 _SO_FIGURA = re.compile(r"(?:\s*\[figura \d+\]\s*)+")
@@ -358,7 +359,7 @@ def _devolver_a_chamada(lida):
     da 39: o aviso volta para a 39, e separar_o_comum divide de novo. A sobra de um aviso ("**questões.**") não é texto de ninguém."""
     for chave, t in list((lida.get("textos") or {}).items()):
         conteudo, donas = t["conteudo"], [q for q in lida["questoes"] if q.get("texto") is not None and str(q["texto"]) == str(chave)]
-        if t.get("imagens") or not donas or len(_letras(conteudo)) > 160:
+        if t.get("imagens") or not donas or len(_letras(conteudo)) > 160 or TEXTO_CONHECIDO.search(conteudo):
             continue
         cita = next(iter(_chamadas(conteudo)), None)
         if cita is None:
@@ -377,6 +378,13 @@ def _devolver_a_chamada(lida):
         primeira["enunciado"] = conteudo.strip() + "\n" + primeira["enunciado"]
         for q in donas:
             q["texto"] = None
+
+
+def _quanto_de(pedaco, texto):
+    """Que parte de `pedaco` já está em `texto` (de 0 a 1)."""
+    pedaco, texto = _letras(_FIGURA.sub("", pedaco)), _letras(_FIGURA.sub("", texto))
+    janelas = [pedaco[k : k + 12] for k in range(0, max(1, len(pedaco) - 11), 4)]
+    return sum(j in texto for j in janelas) / len(janelas) if pedaco else 0
 
 
 def separar_o_comum(lida):
@@ -399,7 +407,11 @@ def separar_o_comum(lida):
         do_grupo = q.get("texto")
         if any(o.get("texto") not in (None, do_grupo) for o in outras):
             continue
-        comum, pergunta = _o_que_e_comum(enunciado, cita)
+        k = enunciado.find("\nA questão, como está na prova impressa") if q.get("recorte") else -1
+        comum, pergunta = _o_que_e_comum(enunciado[:k] if k > cita.end() else enunciado, cita)
+        if k > cita.end():
+            pergunta = None  # a primeira fica inteira, com a imagem dela; as outras levam o que é comum e a mesma imagem (a tabela, o esquema)
+            comum += f"\nA questão {numero}, como está na prova impressa:" + re.sub(r"\s*(\[figura \d+\])", r"\n\1", "".join(f[0] for f in _FIGURA.finditer(enunciado, k)))
         figuras = list(q.get("imagens") or [])
         vao = [int(n) for n in _FIGURA.findall(comum)]
         ficam = [int(n) for n in _FIGURA.findall(pergunta or "")]
@@ -408,15 +420,22 @@ def separar_o_comum(lida):
         tinha = lida["textos"].get(str(do_grupo)) if do_grupo is not None else None
         if tinha and (dele := _CITA.search(tinha["conteudo"], 0, 300)) and (dele[1] or dele[3]) and numero not in _citadas(dele, 0, numeros):
             tinha = None  # "Leia o texto para responder às questões 22 a 27": não é desta, que é a 28
+        repetido = tinha and _quanto_de(comum, tinha["conteudo"]) >= 0.95  # o texto de apoio já diz tudo isso
+        if tinha and not repetido and not tinha["imagens"] and _quanto_de(tinha["conteudo"], comum) >= 0.95:
+            tinha = None  # e aqui o enunciado é que tem o texto inteiro, com o aviso
         ja = list(tinha["imagens"]) if tinha else []
         conteudo = _FIGURA.sub(lambda m: f"[figura {vao.index(int(m[1])) + 1 + len(ja)}]", comum)
         chave = f"{do_grupo}+comum da {numero}" if tinha else f"comum da {numero}"
-        lida["textos"][chave] = {"conteudo": (tinha["conteudo"] + "\n\n" if tinha else "") + conteudo, "imagens": ja + [figuras[n - 1] for n in vao]}
+        if repetido and not vao:
+            chave = do_grupo
+        else:
+            lida["textos"][chave] = {"conteudo": (tinha["conteudo"] + "\n\n" if tinha else "") + conteudo, "imagens": ja + [figuras[n - 1] for n in vao]}
         if pergunta is not None:
             q["enunciado"] = _FIGURA.sub(lambda m: f"[figura {ficam.index(int(m[1])) + 1}]", pergunta)
             q["imagens"] = [figuras[n - 1] for n in ficam]
             q["texto"] = chave
         for o in outras:
-            o["texto"] = chave
+            if _quanto_de(comum, o.get("enunciado") or "") < 0.95 or vao:  # se o aviso já está no enunciado dela, não precisa vir de novo
+                o["texto"] = chave
         mexidas += citadas if pergunta is not None else citadas[1:]
     return mexidas

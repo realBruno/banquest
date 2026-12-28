@@ -369,3 +369,19 @@ def test_folha_com_duas_paginas_na_ordem_de_dobrar():
     lida = leitor.ler(documento.tobytes())
     assert lida["paginas"] == 8 and [q["numero"] for q in lida["questoes"]] == list(range(1, 25))
     assert [a["texto"] for a in lida["questoes"][23]["alternativas"]] == [f"cor 24{letra}." for letra in "ABCDE"]
+
+
+def test_folha_dobrada_com_uma_ou_duas_questoes_por_pagina():
+    """Com questão comprida, a página só tem uma ou duas, às vezes com o ponto solto do número ("21" e "."): a ordem de dobrar vale igual."""
+    documento, onde = pymupdf.open(), {1: [], 2: [21], 3: [22, 23], 4: [24], 5: [25, 26], 6: [27], 7: [28], 8: [29, 30]}
+    for esquerda, direita in ((8, 1), (2, 7), (6, 3), (4, 5)):
+        folha = documento.new_page(width=1190, height=842)
+        for x, pagina in ((60, esquerda), (660, direita)):
+            for k, n in enumerate(onde[pagina]):
+                y = 100 + 300 * k
+                folha.insert_text((x, y), f"{n}", fontsize=11, fontname="hebo")
+                folha.insert_text((x + 13, y), f". A cor inventada da pipa {n}, conforme a tabela 7. acima, é", fontsize=11, fontname="helv")
+                for j, letra in enumerate("ABCDE"):
+                    folha.insert_text((x + 15, y + 20 + 16 * j), f"({letra}) cor {n}{letra}.", fontsize=11, fontname="helv")
+    lida = leitor.ler(documento.tobytes())
+    assert [q["numero"] for q in lida["questoes"]] == list(range(21, 31))

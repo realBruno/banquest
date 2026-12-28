@@ -393,9 +393,21 @@ def _o_que_falta(con, prova, questoes):
     return {q["numero"] for q in questoes} - {r[0] for r in con.execute("SELECT numero FROM questao_prova WHERE prova = ?", (prova,))}
 
 
-def trazer(con, pasta, fontes, banca="fgv", avisar=_calado, modelo=None, completar=False):
+def _que_passaram(lida, questoes, conferidas):
+    """(as questões que a conferência deixou entrar, os motivos das outras)."""
+    from programa.regras import conferencia
+
+    if conferidas is None or not questoes:
+        return questoes, []
+    if lida["externa"] not in conferidas:
+        return [], ["ainda não passou pela conferência (programa.conferir_provas)"]
+    return conferencia.tirar_as_vermelhas(conferidas[lida["externa"]], questoes)
+
+
+def trazer(con, pasta, fontes, banca="fgv", avisar=_calado, modelo=None, completar=False, conferidas=None):
     """Traz as provas lidas que ainda não estão nos dados. Com `completar`, a prova que já está ganha também
-    as questões que faltavam nela (o leitor melhorou ou saiu o gabarito). Devolve o resumo e o relatório."""
+    as questões que faltavam nela (o leitor melhorou ou saiu o gabarito). `conferidas`: o que a conferência achou
+    (conferencia.guardada); com ela, só entra o que passou. Devolve o resumo e o relatório."""
     arquivos_lidos = lidas(fontes, banca)
     if not arquivos_lidos:
         raise ErroDeUso(
@@ -417,7 +429,7 @@ def trazer(con, pasta, fontes, banca="fgv", avisar=_calado, modelo=None, complet
         if lida["externa"] in ja:
             resumo["ja_estavam"] += 1
             if completar and not lida.get("fora"):
-                questoes, _ = conferir(lida)
+                questoes = _que_passaram(lida, conferir(lida)[0], conferidas)[0]
                 faltavam = _o_que_falta(con, ja[lida["externa"]], questoes)
                 if faltavam:
                     aceitas.append((lida, questoes, faltavam))
@@ -428,8 +440,9 @@ def trazer(con, pasta, fontes, banca="fgv", avisar=_calado, modelo=None, complet
             relatorio.append((lida["arquivo"], ["não é concurso (exame de suficiência ou da OAB)"]))
             continue
         questoes, problemas = conferir(lida)
-        if problemas:
-            relatorio.append((lida["arquivo"], problemas))
+        questoes, espera = _que_passaram(lida, questoes, conferidas)
+        if problemas + espera:
+            relatorio.append((lida["arquivo"], problemas + espera))
         if not questoes:
             resumo["provas_de_fora"] += 1
             continue

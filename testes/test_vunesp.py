@@ -37,6 +37,31 @@ def test_numeros_soltos_no_edital_nao_sao_gabarito():
     assert vunesp.ler_gabarito("O prazo é o do item 1 - A do edital, e o recurso, o do item 2 - B.") == []
 
 
+def test_folha_grande_e_lida_ate_a_ultima_pagina(tmp_path):
+    paginas = [[(50, 60 + 14 * k, l) for k, l in enumerate(_linhas([f"{n:03}. PROVA OBJETIVA", f"PINTOR DE NUVENS - TURMA {n}"], CERTAS))] for n in range(1, 46)]
+    folhas(tmp_path / "gabarito.pdf", paginas)
+    versoes = baixadas.examinar(tmp_path / "gabarito.pdf", "vunesp")["versoes"]
+    assert len(versoes) == 45 and versoes[-1]["numeros"] == [45]
+
+
+def test_anulada_marcada_com_asterisco():
+    (um,) = vunesp.ler_gabarito(folha((["PINTOR DE NUVENS"], CERTAS)).replace("12 - B", "12  -  (*)") + "\n(*) Legenda: Questão anulada.")
+    assert um["mapa"][12] is None and um["mapa"][13] == "C" and len(um["mapa"]) == 25
+
+
+def test_cargo_com_espacos_a_mais_ou_com_o_comando_do_negrito():
+    texto = folha((["001. PI NTOR DE NUVENS"], CERTAS), (["002. DI RETOR DE SI NOS/ TORRE"], CERTAS[::-1]))
+    assert escolher(texto, {"cargo": "Diretor de Sinos/Torre", "questoes": 25})[0]["mapa"][1] == "E"
+    texto = folha((["((NG))GABARITO", "001. PINTOR DE NUVENS I – AQUARELA((CL))"], CERTAS), (["((NG))002. PINTOR DE NUVENS I – GUACHE", "FOSCO((CL))"], CERTAS[::-1]))
+    assert escolher(texto, {"cargo": "Pintor de Nuvens I – Guache Fosco", "questoes": 25})[0]["mapa"][1] == "E"
+
+
+def test_codigo_separa_os_cargos_de_mesmo_nome():
+    versoes = [{"nome": n, "titulo": [n], "numeros": [], "codigos": vunesp.codigos_do_cargo(n), "mapa": dict(enumerate(r, 1))}
+               for n, r in (("Pintor Trainee - CETAC (CÓD. 7010)", CERTAS), ("Pintor Trainee - CETAC (CÓD. 7011)", CERTAS[::-1]))]  # fmt: skip
+    assert vunesp.escolher(versoes, {}, ["Pintor Trainee – 7011"], 25)[0]["mapa"][1] == "E"
+
+
 def test_versoes_seguintes_herdam_o_cargo_escrito_so_na_primeira():
     texto = folha((["PINTOR DE NUVENS", "Versão 1"], CERTAS), (["Versão 2"], CERTAS[::-1]), (["AFINADOR DE SINOS", "Versão 1"], "C" * 25), (["Versão 2"], "D" * 25))
     versoes = vunesp.ler_gabarito(texto)
@@ -242,3 +267,28 @@ def test_questao_que_engoliu_outra_fica_de_fora():
     boa = {"numero": 1, "enunciado": "O sino (A) e o (B) tocam", "alternativas": ["a", "b"]}
     ruim = {"numero": 2, "enunciado": "O sino\n(A) um. (B) dois. (C) três. (D) quatro.", "alternativas": ["a", "b"]}
     assert vunesp.inteiras([boa, ruim]) == [boa]
+
+
+def test_titulo_do_texto_fica_na_linha_dele():
+    corpo = "O carteiro da Vila Inventada guarda as cartas sem dono numa gaveta forrada de musgo, e as lê para os gatos."
+    prova = {"textos": {"1": {"conteudo": f"*Cartas sem dono* {corpo}"}}, "questoes": [{"numero": 1, "alternativas": [], "enunciado": f"*Vila* {corpo}"}]}
+    vunesp.limpar(prova)
+    assert prova["textos"]["1"]["conteudo"] == f"*Cartas sem dono*\n{corpo}"
+    assert prova["questoes"][0]["enunciado"] == f"*Vila* {corpo}"  # uma palavra em itálico no começo da questão não é título
+
+
+def test_carimbo_da_impressao_no_pe_da_folha():
+    questao = {"numero": 5, "enunciado": "O sino toca às", "alternativas": ["seis horas.", "sete horas. ABCD/011-Sineiro 12/7/2007 10:20:40 12/7/2007 10:20:40", "10:20 de 12/7/2007."]}
+    assert vunesp.limpar({"questoes": [questao], "textos": {}})["questoes"][0]["alternativas"] == ["seis horas.", "sete horas.", "10:20 de 12/7/2007."]
+
+
+def test_titulo_da_secao_em_versalete():
+    assert [vunesp._titulo_da_secao(t) for t in ("cONHECIMENTOS eSPECÍFICOS", "ConheCimentos GerAis", "LÍNGUA PORTUGUESA", "Noções de Informática")] == [
+        "Conhecimentos específicos", "Conhecimentos gerais", "LÍNGUA PORTUGUESA", "Noções de Informática"]  # fmt: skip
+
+
+def test_hifen_repetido_na_outra_linha_e_marca_sozinha():
+    questao = {"numero": 1, "enunciado": "As creches e pré\u00ad -escolas da vila", "alternativas": ["encontram-se\n**", "o sino", "*", "*\n**\n***"]}
+    q = vunesp.limpar({"questoes": [questao], "textos": {}})["questoes"][0]
+    assert q["enunciado"] == "As creches e pré-escolas da vila"
+    assert q["alternativas"] == ["encontram-se", "o sino", "*", "*\n**\n***"]  # o desenho que um programa imprime fica

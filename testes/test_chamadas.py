@@ -227,3 +227,59 @@ def test_sobra_do_aviso_nao_e_texto():
     lida["textos"]["1"] = {"conteudo": "**questões.**", "imagens": []}
     chamadas.separar_o_comum(lida)
     assert [q["texto"] for q in lida["questoes"]] == [None, None]
+
+
+def test_o_texto_do_grupo_nao_sai_em_dobro():
+    """O texto de apoio já estava na questão, e o enunciado da primeira traz o aviso com ele inteiro outra vez."""
+    texto = "O carteiro da Vila Inventada guarda as cartas sem dono numa gaveta forrada de musgo, e todas as noites lê uma delas em voz alta para os gatos."
+    aviso = "Considere o texto a seguir para responder às questões 10 e 11:"
+
+    def prova(enunciado, apoio, imagens=()):
+        return {"questoes": [{"numero": 10, "texto": "1", "enunciado": enunciado, "imagens": [], "alternativas": []}, {"numero": 11, "texto": "1", "enunciado": "Quem ouve?", "imagens": [], "alternativas": []}],
+                "textos": {"1": {"conteudo": apoio, "imagens": list(imagens)}}}  # fmt: skip
+
+    lida = prova(f"{aviso}\n{texto}\nQuem lê?", texto)
+    chamadas.separar_o_comum(lida)
+    assert lida["questoes"][0]["enunciado"] == "Quem lê?"
+    assert [lida["textos"][q["texto"]]["conteudo"] for q in lida["questoes"]] == [f"{aviso}\n{texto}"] * 2
+    lida = prova(f"{aviso}\n{texto}\nQuem lê?", f"{aviso}\n{texto}\n(Almanaque dos Sinos)")
+    chamadas.separar_o_comum(lida)
+    assert [q["texto"] for q in lida["questoes"]] == ["1", "1"] and list(lida["textos"]) == ["1"]
+
+
+def test_aviso_que_ja_esta_no_enunciado_da_outra():
+    aviso = "Nas questões de números 13 e 14, assinale a alternativa em que o sino está escrito corretamente."
+    lida = {"questoes": [{"numero": n, "texto": None, "enunciado": aviso, "imagens": [], "alternativas": []} for n in (13, 14)], "textos": {}}
+    chamadas.separar_o_comum(lida)
+    assert [q["texto"] for q in lida["questoes"]] == [None, None]
+
+
+def test_aviso_que_a_conferencia_pos_fica_como_esta():
+    """A conferência viu na página que o grupo só tem o aviso: a lista da primeira questão não é dele."""
+    aviso = "Considere o texto constante da Cartilha dos Sinos para responder às questões de números 35 e 36."
+    lida = {"questoes": [{"numero": 35, "texto": "grupo 35", "enunciado": "Relacione os sinos (1; 2) a que se referem (a; b).\n1. Sino da torre velha.\n2. Sino da praça nova.\na. Toca cedo.\nA relação correta é:", "imagens": [], "alternativas": []},
+                         {"numero": 36, "texto": "grupo 35", "enunciado": "O sino toca", "imagens": [], "alternativas": []}], "textos": {"grupo 35": {"conteudo": aviso, "imagens": []}}}  # fmt: skip
+    chamadas.separar_o_comum(lida)
+    assert [q["texto"] for q in lida["questoes"]] == ["grupo 35"] * 2 and lida["textos"]["grupo 35"]["conteudo"] == aviso
+
+
+def test_a_imagem_da_primeira_vale_para_o_grupo():
+    """O caso das duas ficou na primeira, que virou imagem da prova: a outra leva o caso e a mesma imagem."""
+    impressa = "A questão, como está na prova impressa:"
+    lida = _prova_com_chamada(f"Considere o caso a seguir para responder às questões 10 e 11.\nA pipa pesa 3 gramas.\n{impressa}\n[figura 1]", "A pipa é", imagens=["a.png"])
+    lida["questoes"][0]["recorte"] = True
+    antes = lida["questoes"][0]["enunciado"]
+    chamadas.separar_o_comum(lida)
+    um, dois = lida["questoes"]
+    assert um["enunciado"] == antes and um["imagens"] == ["a.png"]
+    apoio = lida["textos"][dois["texto"]]
+    assert "A pipa pesa 3 gramas." in apoio["conteudo"] and "A questão 10, como está na prova impressa:\n[figura 1]" in apoio["conteudo"] and apoio["imagens"] == ["a.png"]
+
+
+def test_o_caso_do_grupo_que_so_tem_o_aviso_vai_para_as_outras():
+    lida = _prova_com_chamada("A pipa pesa 3 gramas e voa a 20 metros do chão da praça.\nO peso da pipa é", "A altura da pipa é", texto="grupo 10")
+    lida["textos"] = {"grupo 10": {"conteudo": "Considere o caso a seguir para responder às questões de números 10 e 11.", "imagens": []}}
+    lida["questoes"][1]["texto"] = "grupo 10"
+    chamadas.separar_o_comum(lida)
+    um, dois = lida["questoes"]
+    assert um["texto"] == dois["texto"] and "A pipa pesa 3 gramas" in lida["textos"][dois["texto"]]["conteudo"] and um["enunciado"] == "O peso da pipa é"

@@ -34,6 +34,15 @@ def sobras(linha):
     return linha[: m.start()] + sobras(m[1]) + sobras(linha[m.end() :])
 
 
+def soltas(linha, desde=0):
+    """[(começo, fim)] dos asteriscos que a tela mostraria: os que não têm par."""
+    achados = [m for m in (e.search(linha) for e in (_NEGRITO, _SUBLINHADO, _ITALICO)) if m]
+    if not achados:
+        return [(desde + m.start(), desde + m.end()) for m in re.finditer(r"\*+", linha)]
+    m = min(achados, key=lambda m: m.start())
+    return soltas(linha[: m.start()], desde) + soltas(m[1], desde + m.start(1)) + soltas(linha[m.end() :], desde + m.end())
+
+
 def _tem_sobra(linha):
     return bool(re.search(r"\*|(?<!_)__(?!_)", sobras(linha)))
 

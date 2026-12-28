@@ -24,12 +24,13 @@ código do concurso, a folha de gabaritos) está em fontes/vunesp.py. Ver PLANO-
 
 import hashlib
 import json
+import pickle
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from programa.fontes import fgv, vunesp
-from programa.regras import bancas, gabarito, hifens, ilegiveis, leitor, lote, mudancas
+from programa.regras import bancas, gabarito, hifens, ilegiveis, leitor, lote, mudancas, recortes
 from programa.regras.texto import chave, uma_linha
 
 LEITOR = 5  # sobe quando a leitura muda, para as provas serem lidas de novo
@@ -132,6 +133,12 @@ def orgao_da_capa(texto):
         lugar = lote._titulo(lugar)
         return f"Pref. {lugar}", f"Prefeitura de {lugar}"
     return None
+
+
+def nao_e_concurso(nome, capa=""):
+    """O banco é só de concursos: a prova da OAB, do CFC, do ENEM, de um vestibular ou de título de especialista fica de fora. `nome`: o da pasta e do arquivo."""
+    achado = _NAO_E_CONCURSO.search(nome) or _NAO_E_CONCURSO.search((capa or "")[:400])
+    return f"não é de concurso: {achado[0].lower().replace('-', ' ')}" if achado else None
 
 
 def orgao_das_paginas(texto):
@@ -450,7 +457,7 @@ def _linhas_da_regiao(documento, regiao, y, numero):
     saida = []
     for baixo in sorted(linhas):
         palavras = sorted(linhas[baixo])
-        if palavras[0][1] == f"{numero}.":
+        if re.fullmatch(rf"0*{numero}\.", palavras[0][1]):
             palavras = palavras[1:]
         if palavras:
             saida.append((baixo, palavras[0][0], leitor.sem_marca_do_site(" ".join(p for _, p in palavras))))
@@ -480,6 +487,8 @@ def _so_texto(documento, regiao, linhas, letras, da_chave=()):
     """(enunciado, alternativas) lidos direto da página, quando a questão é só texto e a leitura geral se
     perdeu; None quando há desenho, tabela ou fração."""
     pagina, (x0, y0, x1, y1) = regiao
+    if recortes.DESTAQUE.search(" ".join(t for _, _, t in linhas)):
+        return None  # aqui se perderia o negrito, e a pergunta é sobre ele
     area = (x0, linhas[0][0] - 9, x1, linhas[-1][0] + 1) if linhas else regiao[1]
     for a, b, c, d in _riscos(documento[pagina - 1]):
         # Risco fino e curto é sublinhado; o vertical da beirada separa as colunas.
@@ -551,6 +560,7 @@ def _com_recorte(conteudo, documento, lido, k, letras, guardar, numeros, da_chav
     return {
         "enunciado": "\n".join(x for x in (comeco, "A questão, como está na prova impressa:", marcas) if x), "imagens": imagens,
         "alternativas": alternativas or [f"Alternativa {letra} da figura" for letra in letras], "imagens_alternativas": {}, "recorte": True,
+        "areas": [[pagina, [round(v, 1) for v in area]] for pagina, area in areas],
     }  # fmt: skip
 
 
@@ -652,12 +662,13 @@ def examinar(caminho, banca=None):
     texto = leitor.sem_marca_do_site(lote._texto(documento)) if len(documento) <= mudancas.PAGINAS else ""
     if papel == "prova" and texto.count("(A)") < 5 and re.search(r"rela[çc][ãa]o dos gabaritos|divulga[çc][ãa]o dos? gabaritos?", texto, re.I):
         papel = saida["papel"] = "gabarito"  # a página do site da banca, impressa
-    da_vunesp = [leitor.sem_marca_do_site(documento[i].get_text()) for i in range(min(40, len(documento)))] if banca == "vunesp" else None
+    # Da folha de gabaritos, todas as páginas: a de um concurso grande passa de 60, e os cargos do fim ficavam sem resposta.
+    da_vunesp = [leitor.sem_marca_do_site(documento[i].get_text()) for i in range(len(documento) if papel == "gabarito" else min(40, len(documento)))] if banca == "vunesp" else None
     versoes = []
     if papel == "gabarito":
         versoes = (vunesp.ler_gabarito("\n".join(da_vunesp)) if da_vunesp else []) or _versoes(conteudo)
         if da_vunesp:  # a folha de outro jeito, lida pelo leitor geral
-            versoes = [{"titulo": [v["nome"]], "numeros": [], "codigos": [], **v} for v in versoes]
+            versoes = [{"titulo": [v["nome"]], "numeros": [], "codigos": vunesp.codigos_do_cargo(v["nome"]), **v} for v in versoes]
     if papel == "gabarito" and not versoes and len(documento) > mudancas.PAGINAS and lote.papel_pelo_nome(Path(caminho).name) == "prova":
         papel = saida["papel"] = "prova"
     if not versoes and len(re.findall(r"\([A-E]\)", texto)) < 60 and (mudou := mudancas.ler(texto)):
@@ -681,6 +692,7 @@ def examinar(caminho, banca=None):
 
 
 REFEITA = re.compile(r"reconstru[íi]d[ao] por intelig[êe]ncia artificial", re.I)  # o aviso que esses arquivos trazem na capa
+_NAO_E_CONCURSO = re.compile(r"\bexame[ -]de[ -]ordem\b|\bvestibular\b|\benem\b|\bexame nacional do ensino m[ée]dio|\bexame de (qualifica[çc][ãa]o t[ée]cnica|sufici[êe]ncia)\b|\bfebrasgo\b|\bt[íi]tulo de especialista\b", re.I)
 JUNTOS = 22  # segundos entre dois arquivos da mesma página do site; de uma prova para a outra passa mais
 
 
@@ -763,7 +775,7 @@ def fichas(pasta, banca, exames, ajustes):
     """Uma ficha por prova diferente: arquivo, dados e gabarito. `exames`: {arquivo: examinar(arquivo)}."""
     saida, vistas, do_gabarito = [], {}, {}
     da_vunesp = any("da_vunesp" in e for e in exames.values())
-    textos = [g.replace("_", " ") for g in grupos(pasta)] + [e["capa"].get("texto", "") for e in exames.values() if e["papel"] == "prova"] if da_vunesp else []
+    textos = (*(g.replace("_", " ") for g in grupos(pasta)), *(e["capa"].get("texto", "") for e in exames.values() if e["papel"] == "prova")) if da_vunesp else ()
     for grupo, nomes in grupos(pasta).items():
         em_pasta = "/" in nomes[0]
         do_nome = do_nome_da_pasta(grupo) if em_pasta else do_endereco(grupo, banca)
@@ -785,7 +797,7 @@ def fichas(pasta, banca, exames, ajustes):
             orgao = orgao_da_sigla(do_nome["sigla"]) if do_nome.get("sigla") else None
             # O código impresso nas páginas vale mais que o nome da pasta: o site já trocou "TRF 4" por "TRT 4ª".
             ficha["orgao"] = exame.get("das_paginas") or orgao or orgao_da_capa(capa.get("texto", "") + " " + capa.get("orgao", ""))
-            ficha["fora"] = exame.get("fora")
+            ficha["fora"] = exame.get("fora") or nao_e_concurso(n, capa.get("texto"))
             ficha["ano"] = do_nome.get("ano") or (int(capa["ano"]) if capa.get("ano") else None)
             if da_vunesp:
                 ficha.update(vunesp.dados_da_prova(do_nome, exame, [exames[g] for g in gabaritos], textos, orgao_da_sigla, orgao_da_capa))
@@ -991,9 +1003,31 @@ def _trabalho(argumentos):
             con.close()
 
 
-def preparar(pasta, avisar=print, processos=4, nome="fcc", origem=None, dados=None):
+EXAME = 2  # sobe quando `examinar` muda
+
+
+def _examinar_todos(grupo_de_processos, origem, nomes, nome, guardado):
+    """{arquivo: examinar(arquivo)}. O arquivo que não mudou não é examinado de novo: o exame fica em `guardado`."""
+    def marca(n):
+        dados = (origem / n).stat()
+        return EXAME, dados.st_size, dados.st_mtime_ns
+
+    antes = pickle.loads(guardado.read_bytes()) if guardado.is_file() else {}
+    marcas = {n: marca(n) for n in nomes}
+    novos = [n for n in nomes if antes.get(n, (None,))[0] != marcas[n]]
+    exames = {n: antes[n][1] for n in nomes if n not in set(novos)}
+    if novos:
+        exames.update(grupo_de_processos.map(_exame, [(origem, n, nome) for n in novos], chunksize=4))
+        parcial = guardado.with_suffix(".parcial")
+        parcial.write_bytes(pickle.dumps({n: (marcas[n], exames[n]) for n in nomes}))
+        parcial.replace(guardado)
+    return exames
+
+
+def preparar(pasta, avisar=print, processos=4, nome="fcc", origem=None, dados=None, lote=None):
     """Lê as provas da pasta baixada que ainda não foram lidas por esta versão do leitor. `dados`: o banco do
-    programa (só leitura), para saber quais hífens são de quebra de linha."""
+    programa (só leitura), para saber quais hífens são de quebra de linha. `lote`: lê só as próximas tantas que o
+    programa ainda não tem (na ordem da assinatura, que mistura os concursos)."""
     from concurrent.futures import ProcessPoolExecutor
 
     banca, da_banca = BANCAS[nome]
@@ -1007,7 +1041,7 @@ def preparar(pasta, avisar=print, processos=4, nome="fcc", origem=None, dados=No
     if not nomes:
         return totais
     with ProcessPoolExecutor(processos) as grupo_de_processos:
-        exames = dict(grupo_de_processos.map(_exame, [(origem, n, nome) for n in nomes], chunksize=4))
+        exames = _examinar_todos(grupo_de_processos, origem, nomes, nome, Path(pasta) / nome / "exames.pickle")
         avisar(f"{banca}: {len(nomes)} arquivos")
         trabalhos = []
         provas = {e["assinatura"] for e in exames.values() if e["papel"] == "prova"}
@@ -1027,6 +1061,11 @@ def preparar(pasta, avisar=print, processos=4, nome="fcc", origem=None, dados=No
                         totais["refeitas"] += 1
                     continue
             trabalhos.append((origem, ficha, banca, nome, destino, dados))
+        if lote is not None:
+            ja = ja_no_programa(dados, nome) if dados else ()
+            trabalhos = sorted((t for t in trabalhos if f"{nome}:{t[1]['assinatura']}" not in ja), key=lambda t: t[1]["assinatura"])
+            avisar(f"Faltam {len(trabalhos)} provas novas; este lote tem {min(lote, len(trabalhos))}")
+            trabalhos = trabalhos[:lote]
         for n, (arquivo, lida, erro) in enumerate(grupo_de_processos.map(_trabalho, trabalhos, chunksize=2), 1):
             if erro:
                 totais["erros"] += 1
