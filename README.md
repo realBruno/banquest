@@ -3,7 +3,7 @@
 Plataforma gratuita e de código aberto para estudar para concursos públicos com provas anteriores. Funciona no seu
 computador, pelo navegador, sem cadastro, assinatura ou anúncios.
 
-> **Aviso:** o Banquest é 1.300.000% vibecodado. Todo o código foi escrito por IA. Há uma bateria extensa de testes
+> **Aviso:** o Banquest é 100% vibecodado: todo o código foi escrito por IA. Há uma bateria extensa de testes
 > automáticos, mas pode haver defeitos. Mantenha cópias de segurança e relate problemas em
 > [Issues](https://github.com/realBruno/banquest/issues).
 
